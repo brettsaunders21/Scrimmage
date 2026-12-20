@@ -22,8 +22,8 @@ sequenceDiagram
 - The server addresses UDP replies to each client's IP on port **4446**. Most updates are text packets; initial and requested objects can also be Java-serialized. [`ClientNetworkManager`](../src/main/java/client/handlers/networkHandlers/ClientNetworkManager.java) applies updates to known objects, requests unknown ones, and smooths remote movement from buffered positions. Message classes live in [`shared.packets`](../src/main/java/shared/packets).
 - The client applies local movement input and can replay pending movement after a server update. The separate prediction flag in `ClientNetworkManager` is off; the server is responsible for the shared world simulation.
 
-## What the old lobby does (and doesn't do)
+## Starting from the lobby
 
-The code expects two players. The lobby says “You Must Kill them All to begin”; the text is not a working ready button. In `Server.checkConditions()`, with two players and one survivor, the scoring/reset branch runs before the branch that sets the ready flag. Server startup was verified on Ubuntu, but getting from the original lobby to a timed match was not. Solo play uses a separate, verified path.
+The server expects two players. The lobby says “You Must Kill them All to begin”; there is no ready button. Once both players have joined, fight until one remains. The server then picks a playlist map and starts the match timer. Solo play uses a separate path.
 
 Use one client per machine on a trusted LAN: both client processes would otherwise try to bind the same UDP port. Do not expose the server or clients to the public internet; the original protocol lacks transport authentication and includes serialized objects.

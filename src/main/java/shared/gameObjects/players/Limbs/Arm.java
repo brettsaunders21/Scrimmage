@@ -2,7 +2,6 @@ package shared.gameObjects.players.Limbs;
 
 import client.main.Settings;
 import java.util.UUID;
-import javafx.application.Platform;
 import javafx.scene.Group;
 import javafx.scene.transform.Rotate;
 import shared.gameObjects.GameObject;
@@ -89,14 +88,7 @@ public class Arm extends Limb {
    */
   @Override
   public void removeRender() {
-    if (imageView != null) {
-      imageView.setImage(null);
-      Platform.runLater(
-          () -> {
-            root.getChildren().remove(imageView);
-          }
-      );
-    }
+    super.removeRender();
     children.forEach(child -> child.removeRender());
   }
 

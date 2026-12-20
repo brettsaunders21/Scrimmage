@@ -12,8 +12,6 @@ import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Timer;
-import java.util.TimerTask;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -94,11 +92,6 @@ public class Client extends Application {
   public static boolean sendUpdate;
 
   /**
-   * Game timer
-   */
-  public static Timer timer = new Timer("Timer", true);
-
-  /**
    * Tracking current input number
    */
   public static int inputSequenceNumber;
@@ -130,13 +123,13 @@ public class Client extends Application {
   private static UI userInterface;
   private static boolean credits = false;
   private static int creditStartDelay = 20;
-  private static boolean gameOver;
   private static boolean settingsOverlay = false;
   private static ArrayList<GameObject> settingsObjects = new ArrayList<>();
   private final String gameTitle = "Scrimmage";
   private final float timeStep = 0.0166f;
   private MouseInput mouseInput;
-  private boolean startedGame;
+  private long matchDeadline;
+  private final Scale sceneScale = new Scale(1, 1, 0, 0);
   public static int timeRemaining;
   private int timeLimit = 3; // Time limit in minutes
   private float maximumStep;
@@ -360,7 +353,6 @@ public class Client extends Application {
    */
   public static void endGame() {
     singleplayerGame = false;
-    gameOver = false;
     // remove desaturation
     ColourFilters filter = new ColourFilters();
     filter.setDesaturate(0);
@@ -404,34 +396,13 @@ public class Client extends Application {
   }
 
   /**
-   * Begin the timer
+    * Updates the solo match countdown.
    */
-  private void beginTimer() {
-    if (!startedGame) {
-      timeRemaining = timeLimit * 60;
-
-     
-      Timer secondsTimer = new Timer();
-      secondsTimer.scheduleAtFixedRate(new TimerTask() {
-        @Override
-        public void run() {
-          //System.out.println(String
-              //.format("%d:%d", timeRemaining / 60, timeRemaining - ((timeRemaining / 60) * 60)));
-          timeRemaining -= 1;
-        }
-      }, 0, 1000);
-
-      long delay = 1000l * 60l * timeLimit;
-      timer.schedule(new TimerTask() {
-        @Override
-        public void run() {
-          gameOver = true;
-          secondsTimer.cancel();
-        }
-      }, delay);
-
-      startedGame = true;
+  private void updateMatchTimer(long now) {
+    if (matchDeadline == 0) {
+      matchDeadline = now + timeLimit * 60_000_000_000L;
     }
+    timeRemaining = (int) Math.max(0, (matchDeadline - now) / 1_000_000_000L);
   }
   // TODO change this to get the chosen playlist and all of its maps
 
@@ -447,7 +418,6 @@ public class Client extends Application {
     settings.setLevelHandler(levelHandler);
     levelHandler.addClientPlayer(gameRoot);
 
-    gameOver = false;
     inputSequenceNumber = 0;
     pendingInputs = new ArrayList<>();
     singleplayerGame = false;
@@ -473,7 +443,7 @@ public class Client extends Application {
       public void handle(long now) {
 
         if (!singleplayerGame && !multiplayer) {
-          startedGame = false;
+          matchDeadline = 0;
         }
         settings.setMultiplayer(multiplayer);
 
@@ -482,7 +452,7 @@ public class Client extends Application {
           levelHandler.processToCreate();
         }
 
-        if (gameOver) {
+        if (singleplayerGame && matchDeadline != 0 && now >= matchDeadline) {
           endGame();
         }
 
@@ -523,7 +493,7 @@ public class Client extends Application {
         }
 
         if (!multiplayer && singleplayerGame && levelHandler.getPlayers().size() > 1) {
-          beginTimer();
+          updateMatchTimer(now);
           /** Calculate Score */
           ArrayList<Player> alive = new ArrayList<>();
           for (UUID key : levelHandler.getPlayers().keySet()) {
@@ -570,9 +540,7 @@ public class Client extends Application {
         levelHandler.getGameObjects()
             .forEach((key, gameObject) -> gameObject.interpolatePosition(alpha));
 
-        /** Scale and Render Game Objects */
-        scaleRendering(primaryStage);
-
+        /** Render Game Objects */
         levelHandler.getGameObjects().forEach((key, gameObject) -> gameObject.render());
         if (levelHandler.getBackground() != null) {
           levelHandler.getBackground().render();
@@ -634,6 +602,10 @@ public class Client extends Application {
     primaryStage.getIcons().add(new Image("images/logo.png"));
 
     scene = new Scene(root, settings.getWindowWidth(), settings.getWindowHeight());
+    root.getTransforms().add(sceneScale);
+    scene.widthProperty().addListener((observable, oldValue, newValue) -> scaleRendering());
+    scene.heightProperty().addListener((observable, oldValue, newValue) -> scaleRendering());
+    scaleRendering();
     scene.setCursor(Cursor.CROSSHAIR);
     scene.getStylesheets().add("style.css");
 
@@ -643,15 +615,13 @@ public class Client extends Application {
   }
 
   /**
-   * Scaling of the window
-   *
-   * @param primaryStage The JavaFX stage to be scaled
+   * Scales the map to the window.
    */
-  public void scaleRendering(Stage primaryStage) {
+  private void scaleRendering() {
     scaleRatio = new Vector2(scene.getWidth() / settings.getMapWidth(),
         scene.getHeight() / settings.getMapHeight());
-    Scale scale = new Scale(scaleRatio.getX(), scaleRatio.getY(), 0, 0);
-    scene.getRoot().getTransforms().setAll(scale);
+    sceneScale.setX(scaleRatio.getX());
+    sceneScale.setY(scaleRatio.getY());
   }
 
   /**

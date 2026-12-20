@@ -62,7 +62,7 @@ Singleplayer draws at random from the ten maps in [the arena playlist](../src/ma
 
 ## Try multiplayer on a trusted LAN
 
-Multiplayer is the original experimental mode. The server startup was verified; joining and finishing a two-player match were not, and the original lobby may not advance. Use Singleplayer if you just want to play.
+Multiplayer is the original experimental mode. Once two players have joined, fight in the lobby until one remains to start the timed match. Use Singleplayer if you just want to play.
 
 1. On the host MacBook or other desktop, open the bundled **ScrimmageServer** launcher and keep the **SERVER** window open. On Mac it's inside `Scrimmage.app/Contents/MacOS/`; on Windows it's next to `Scrimmage.exe`; on Linux it's in `Scrimmage/bin/`. If running from source, use this from the repository root:
    ```sh
@@ -77,7 +77,6 @@ Keep it on a private, trusted LAN. Don't port-forward it or put it on a public s
 
 | Symptom | What to try |
 | --- | --- |
-| The game opens in a tiny window | Resize it from a corner or maximize it. |
 | Maps, audio, or menus are missing | Keep the extracted app and its files together. If running from source, launch from the repository root, not from `target/` or a copied JAR. |
 | Maven reports the wrong Java version | Set `JAVA_HOME` to JDK 17 and check `mvn -version` again. |
 | Maven Central returns HTTP 429 | Retry after the rate limit clears; this isn't an in-game error. |

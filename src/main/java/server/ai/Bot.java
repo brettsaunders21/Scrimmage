@@ -82,7 +82,6 @@ public class Bot extends Player {
     this.fleeingPlan = Collections.synchronizedList(new ArrayList<>());
 
     this.chasingThread = new ChasingThread(this, chasingPlan);
-    chasingThread.setName("Bot chasingThread");
     this.fleeingThread = new FleeingThread(this, fleeingPlan);
   }
 
@@ -108,14 +107,12 @@ public class Bot extends Player {
    * Terminates the bot's threads and creates new ones, used when the map is changed.
    */
   public void reset() {
-    chasingThread.terminate();
-    fleeingThread.terminate();
+    terminate();
+    super.reset();
 
     chasingThread = new ChasingThread(this, chasingPlan);
     fleeingThread = new FleeingThread(this, fleeingPlan);
     startThread();
-
-    super.reset();
   }
 
   /**
@@ -229,8 +226,10 @@ public class Bot extends Player {
     boolean[] action = new boolean[]{false, false, false};
 
     if (state == FSA.CHASING) {
-      if (chasingPlan.size() > 0) {
-        action = chasingPlan.remove(0);
+      synchronized (chasingPlan) {
+        if (!chasingPlan.isEmpty()) {
+          action = chasingPlan.remove(0);
+        }
       }
 
       this.jumpKey = action[Bot.KEY_JUMP];
@@ -238,8 +237,10 @@ public class Bot extends Player {
       this.rightKey = action[Bot.KEY_RIGHT];
 
     } else if (state == FSA.FLEEING) {
-      if (fleeingPlan.size() > 0) {
-        action = fleeingPlan.remove(0);
+      synchronized (fleeingPlan) {
+        if (!fleeingPlan.isEmpty()) {
+          action = fleeingPlan.remove(0);
+        }
       }
       this.jumpKey = action[Bot.KEY_JUMP];
       this.leftKey = action[Bot.KEY_LEFT];
@@ -347,13 +348,15 @@ public class Bot extends Player {
     Weapon closestWeap = null;
     Vector2 botPos = new Vector2((float) this.getX(), (float) this.getY());
     double targetDistance = Double.POSITIVE_INFINITY;
+    Weapon holding = getHolding();
+    int currentRank = holding == null ? 0 : holding.getWeaponRank();
 
     for (Weapon weap : allItems) {
       Vector2 itemPos = new Vector2((float) weap.getX(), (float) weap.getY());
       double distance = botPos.exactMagnitude(itemPos);
 
       if (distance < targetDistance &&
-          (weap.getWeaponRank() > this.getHolding().getWeaponRank())) {
+          (weap.getWeaponRank() > currentRank)) {
         targetDistance = distance;
         closestWeap = weap;
       }

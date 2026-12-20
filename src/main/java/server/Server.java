@@ -9,6 +9,7 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.UnknownHostException;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -44,6 +45,7 @@ import shared.handlers.levelHandler.Map;
 import shared.packets.PacketGameState;
 import shared.packets.PacketInput;
 import shared.packets.PacketJoin;
+import shared.packets.PacketMap;
 import shared.physics.Physics;
 import shared.util.Path;
 import shared.util.concurrentlinkedhashmap.ConcurrentLinkedHashMap;
@@ -68,11 +70,7 @@ public class Server extends Application {
    * The number of players connected
    */
   public final AtomicInteger playerCount = new AtomicInteger(0);
-  /**
-   * The numbers of players that are ready to play
-   */
   private static final AtomicBoolean running = new AtomicBoolean(false);
-  private final AtomicBoolean ready = new AtomicBoolean(false);
   private final AtomicBoolean sendAllObjects = new AtomicBoolean(false);
   private final AtomicBoolean gameOver = new AtomicBoolean(false);
   private final AtomicInteger counter = new AtomicInteger(0);
@@ -265,6 +263,9 @@ public class Server extends Application {
   }
 
   private void checkConditions() {
+    if (serverState == ServerState.WAITING_FOR_PLAYERS || gameOver.get()) {
+      return;
+    }
     ArrayList<Player> alive = new ArrayList<>();
       for (UUID key : levelHandler.getPlayers().keySet()) {
         Player p = levelHandler.getPlayers().get(key);
@@ -275,30 +276,16 @@ public class Server extends Application {
           break;
         }
       }
-    if (alive.size() <= 1 && playerCount.get() > 1) {
+    if (shouldStartMatch(serverState, alive.size())) {
+      startMatch();
+    } else if (alive.size() <= 1) {
       alive.forEach(player -> player.increaseScore());
-      //Map nextMap = levelHandler.pollPlayList();
       levelHandler.getPlayers().forEach((uuid, player) -> player.reset());
-      /**
-       PacketMap map = new PacketMap(nextMap.getPath(), true);
-       sendToClients(map.getData(), false);
-       new java.util.Timer().schedule(
-       new java.util.TimerTask() {
-      @Override public void run() {
-      Platform.runLater(new Runnable() {
-      @Override public void run() {
-      levelHandler.changeMap(nextMap, true, true);
-      }
-      });
-      }
-      },
-       500
-       );
-       **/
-    } else if (alive.size() == 1 && serverState == ServerState.WAITING_FOR_READYUP) {
-      ready.set(true);
     }
-    alive.clear();
+  }
+
+  static boolean shouldStartMatch(ServerState state, int survivors) {
+    return state == ServerState.WAITING_FOR_READYUP && survivors == 1;
   }
 
   /**
@@ -307,6 +294,11 @@ public class Server extends Application {
   private void startMatch() {
     if (!startedGame) {
       serverState = ServerState.IN_GAME;
+      Map nextMap = levelHandler.pollPlayList();
+      String relativeMap = Paths.get(Path.getResourcesPath()).relativize(Paths.get(nextMap.getPath()))
+          .toString().replace('\\', '/');
+      sendToClients(new PacketMap("src/main/resources/" + relativeMap, true).getData(), false);
+      levelHandler.changeMap(nextMap, true, true);
       timeRemaining = timeLimit * 60;
       Timer secondsTimer = new Timer();
       secondsTimer.scheduleAtFixedRate(new TimerTask() {
@@ -372,13 +364,8 @@ public class Server extends Application {
         }
 
         //All players have joined
-        if (playerCount.get() == maxPlayers && (serverState != ServerState.IN_GAME
-            || serverState != ServerState.WAITING_FOR_READYUP)) {
+        if (playerCount.get() == maxPlayers && serverState == ServerState.WAITING_FOR_PLAYERS) {
           serverState = ServerState.WAITING_FOR_READYUP;
-        }
-        //Start game
-        if (playerCount.get() > 1 && ready.get()) {
-          startMatch();
         }
 
         /** Check Conditions */

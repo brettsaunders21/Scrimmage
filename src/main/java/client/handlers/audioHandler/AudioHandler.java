@@ -4,7 +4,14 @@ import client.handlers.audioHandler.MusicAssets.PLAYLIST;
 import client.main.Settings;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javafx.scene.media.AudioClip;
 import javafx.scene.media.Media;
+import javafx.scene.media.MediaException;
 import javafx.scene.media.MediaPlayer;
 
 /**
@@ -12,10 +19,15 @@ import javafx.scene.media.MediaPlayer;
  */
 public class AudioHandler {
 
+  private static final Map<String, Optional<AudioClip>> EFFECTS = new ConcurrentHashMap<>();
+  private static final ExecutorService MUSIC = Executors.newSingleThreadExecutor(task -> {
+    Thread thread = new Thread(task, "Scrimmage music");
+    thread.setDaemon(true);
+    return thread;
+  });
+
   private MediaPlayer musicPlayer;
-  private MediaPlayer effectPlayer;
-  private Media musicMedia;
-  private Media effectMedia;
+  private AudioClip effectClip;
   private Settings settings;
 
   private int trackPos = 0;
@@ -41,15 +53,21 @@ public class AudioHandler {
    */
   public void playMusic(String trackName) {
     if (active) {
-      String path = musicAssets.getTrackPath(trackName);
-      stopMusic();
-      if (!(path == null)) {
-        musicMedia = new Media(new File(path).toURI().toString());
-        musicPlayer = new MediaPlayer(musicMedia);
-        updateMusicVolume();
+      double volume = settings.getMusicVolume();
+      MUSIC.execute(() -> playTrack(trackName, volume));
+    }
+  }
+
+  private void playTrack(String trackName, double volume) {
+    disposeMusicPlayer();
+    String path = musicAssets.getTrackPath(trackName);
+    if (path != null) {
+      try {
+        musicPlayer = new MediaPlayer(new Media(new File(path).toURI().toString()));
+        musicPlayer.setVolume(volume);
         musicPlayer.play();
-      } else {
-        // todo log error
+      } catch (MediaException e) {
+        disposeMusicPlayer();
       }
     }
   }
@@ -62,21 +80,27 @@ public class AudioHandler {
    */
   public void playMusicPlaylist(PLAYLIST playlistSet) {
     if (active) {
-      if ((currentPlaylist != null) && (playlistSet != currentPlaylist)) {
-        //playlist change
-        trackPos = 0;
-      }
-      currentPlaylist = playlistSet;
-      playingPlaylist = true;
-      playlist = musicAssets.getPlaylist(playlistSet);
-      playMusic(playlist.get(trackPos));
-      musicPlayer.setOnEndOfMedia(new Runnable() {
-        @Override
-        public void run() {
+      double volume = settings.getMusicVolume();
+      MUSIC.execute(() -> startPlaylist(playlistSet, volume));
+    }
+  }
+
+  private void startPlaylist(PLAYLIST playlistSet, double volume) {
+    if (playlistSet != currentPlaylist) {
+      trackPos = 0;
+    }
+    currentPlaylist = playlistSet;
+    playingPlaylist = true;
+    playlist = musicAssets.getPlaylist(playlistSet);
+    playTrack(playlist.get(trackPos), volume);
+    MediaPlayer track = musicPlayer;
+    if (track != null) {
+      track.setOnEndOfMedia(() -> MUSIC.execute(() -> {
+        if (musicPlayer == track) {
           incrementTrack();
-          playMusicPlaylist(playlistSet);
+          startPlaylist(playlistSet, track.getVolume());
         }
-      });
+      }));
     }
   }
 
@@ -85,12 +109,19 @@ public class AudioHandler {
    */
   public void stopMusic() {
     if (active) {
-      if (musicPlayer != null) {
-        if (playingPlaylist) {
+      MUSIC.execute(() -> {
+        if (musicPlayer != null && playingPlaylist) {
           incrementTrack();
         }
-        musicPlayer.stop();
-      }
+        disposeMusicPlayer();
+      });
+    }
+  }
+
+  private void disposeMusicPlayer() {
+    if (musicPlayer != null) {
+      musicPlayer.dispose();
+      musicPlayer = null;
     }
   }
 
@@ -102,14 +133,24 @@ public class AudioHandler {
   public void playSFX(String trackName) {
     if (active) {
       String path = effectsAssets.getTrackPath(trackName);
-      if (!(path == null)) {
-        effectMedia = new Media(new File(path).toURI().toString());
-        effectPlayer = new MediaPlayer(effectMedia);
-        updateEffectVolume();
-        effectPlayer.play();
-      } else {
-        // todo log error
+      if (path != null) {
+        effectClip = EFFECTS.computeIfAbsent(path, AudioHandler::loadEffect).orElse(null);
+        if (effectClip != null) {
+          try {
+            effectClip.play(settings.getSoundEffectVolume());
+          } catch (MediaException e) {
+            EFFECTS.put(path, Optional.empty());
+          }
+        }
       }
+    }
+  }
+
+  private static Optional<AudioClip> loadEffect(String path) {
+    try {
+      return Optional.of(new AudioClip(new File(path).toURI().toString()));
+    } catch (MediaException e) {
+      return Optional.empty();
     }
   }
 
@@ -117,11 +158,9 @@ public class AudioHandler {
    * Increment the track index, for use in playlist
    */
   private void incrementTrack() {
-    if (active) {
-      trackPos++;
-      if (trackPos == playlist.size()) {
-        trackPos = 0;
-      }
+    trackPos++;
+    if (trackPos == playlist.size()) {
+      trackPos = 0;
     }
   }
 
@@ -129,8 +168,8 @@ public class AudioHandler {
    * Stops the current sound effect from playing
    */
   public void stopSFX() {
-    if (active && effectPlayer != null) {
-      effectPlayer.stop();
+    if (active && effectClip != null) {
+      effectClip.stop();
     }
   }
 
@@ -138,17 +177,13 @@ public class AudioHandler {
    * Set the volume of the music to play at the volume defined in settings
    */
   public void updateMusicVolume() {
-    if (active && musicPlayer != null) {
-      musicPlayer.setVolume(settings.getMusicVolume());
-    }
-  }
-
-  /**
-   * Set the volume of the sound effect to play at the volume defined in settings
-   */
-  public void updateEffectVolume() {
-    if (active && effectPlayer != null) {
-      effectPlayer.setVolume(settings.getSoundEffectVolume());
+    if (active) {
+      double volume = settings.getMusicVolume();
+      MUSIC.execute(() -> {
+        if (musicPlayer != null) {
+          musicPlayer.setVolume(volume);
+        }
+      });
     }
   }
 

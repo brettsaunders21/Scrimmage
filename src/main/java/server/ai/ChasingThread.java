@@ -26,10 +26,6 @@ public class ChasingThread extends Thread {
    */
   Player targetPlayer;
   /**
-   * Flag that governs the main loop of the thread
-   */
-  boolean running;
-  /**
    * The time delay taken at the end of each loop in the thread
    */
   int TIME_TO_SLEEP = 300;
@@ -44,23 +40,28 @@ public class ChasingThread extends Thread {
     this.bot = bot;
     this.plan = plan;
     pathFinder = new AStar(bot, bot.getLevelHandler());
-    running = true;
-    Thread.currentThread().setName("Chasing Calculator " + bot.getUUID());
+    setName("Chasing Calculator " + bot.getUUID());
+    setDaemon(true);
   }
 
   @Override
   public void run() {
-    while (running) {
+    while (!isInterrupted()) {
       targetPlayer = bot.getTargetPlayer();
 
       List<boolean[]> tempList = pathFinder.optimise(targetPlayer, FSA.CHASING);
-      plan.clear();
-      plan.addAll(tempList);
+      synchronized (plan) {
+        if (isInterrupted()) {
+          return;
+        }
+        plan.clear();
+        plan.addAll(tempList);
+      }
 
       try {
         Thread.sleep(TIME_TO_SLEEP);
       } catch (InterruptedException e) {
-        e.printStackTrace();
+        interrupt();
       }
 
     }
@@ -70,7 +71,7 @@ public class ChasingThread extends Thread {
    * Terminate the while loop of the thread.
    */
   public void terminate() {
-    running = false;
+    interrupt();
   }
 
 

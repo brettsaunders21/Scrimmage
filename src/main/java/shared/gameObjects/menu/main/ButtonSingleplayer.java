@@ -40,7 +40,6 @@ public class ButtonSingleplayer extends ButtonObject {
       settings.getLevelHandler().getPlayers().put(botPlayer.getUUID(), botPlayer);
       settings.getLevelHandler().getBotPlayerList().put(botPlayer.getUUID(), botPlayer);
       settings.getLevelHandler().getGameObjects().put(botPlayer.getUUID(), botPlayer);
-      botPlayer.startThread();
     }
 
     settings.getLevelHandler().changeMap(settings.getLevelHandler().pollPlayList(),

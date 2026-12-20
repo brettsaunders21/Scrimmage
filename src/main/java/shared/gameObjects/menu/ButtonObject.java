@@ -81,6 +81,7 @@ public abstract class ButtonObject extends GameObject {
   @Override
   public void initialise(Group root, Settings settings) {
     super.initialise(root, settings);
+    root.getChildren().remove(imageView);
     button = new Button(this.text, imageView);
     button.setFont(settings.getFont(30));
     button.setTextFill(Color.WHITE);

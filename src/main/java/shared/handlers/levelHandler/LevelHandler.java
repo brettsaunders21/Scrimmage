@@ -128,10 +128,6 @@ public class LevelHandler {
       Client.closeSettingsOverlay();
     }
 
-    players.forEach((key, player) -> {
-      player.reset();
-    });
-
     generateLevel(backgroundRoot, gameRoot, moveToSpawns, isServer);
 
     if (!isServer) {
@@ -140,7 +136,6 @@ public class LevelHandler {
         case IN_GAME:
         case MULTIPLAYER:
           if (Client.levelHandler != null) {
-            Client.setUserInterface();
             Client.setUserInterface();
           }
           break;
@@ -165,9 +160,11 @@ public class LevelHandler {
    */
   public void generateLevel(Group backgroundGroup, Group gameGroup, Boolean moveToSpawns,
       Boolean isServer) {
-    players.forEach((key, player) -> {
-      player.reset();
-    });
+    bots.values().forEach(Bot::terminate);
+    if (background != null) {
+      background.removeRender();
+      background = null;
+    }
     settings.resetDeaths();
     gameObjects.keySet().removeAll(players.keySet());
     gameObjects.keySet().removeAll(bots.keySet());
@@ -231,9 +228,6 @@ public class LevelHandler {
     } else {
       server.sendObjects(gameObjects);
     }
-    players.forEach((key, player) -> {
-      player.reset();
-    });
   }
 
   /**

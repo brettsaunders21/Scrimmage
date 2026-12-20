@@ -306,16 +306,20 @@ public abstract class GameObject implements Serializable {
    * Remove the image from the imageView by setting the image to null
    */
   public void removeRender() {
-    if (imageView != null) {
-      imageView.setImage(null);
-      /*
-       */
-
-      Platform.runLater(
-          () -> {
-            root.getChildren().remove(imageView);
-          }
-      );
+    ImageView view = imageView;
+    if (view == null) {
+      return;
+    }
+    Runnable remove = () -> {
+      view.setImage(null);
+      if (view.getParent() instanceof Group) {
+        ((Group) view.getParent()).getChildren().remove(view);
+      }
+    };
+    if (Platform.isFxApplicationThread() || view.getParent() == null) {
+      remove.run();
+    } else {
+      Platform.runLater(remove);
     }
   }
 
