@@ -12,7 +12,6 @@ public class ColourFilters {
   //Colour adjust definitions 
   ColorAdjust greyScale = new ColorAdjust();
   ColorAdjust desaturate = new ColorAdjust();
-  ColorAdjust empty = new ColorAdjust();
 
   /**
    * Constructs manager
@@ -27,10 +26,10 @@ public class ColourFilters {
   private ColorAdjust getFilter(String filter) {
     if (filter.equals("greyscale")) {
       return greyScale;
-    } else if (filter.equals("desaturate")) {
+    } else if (filter.equals("desaturate") && desaturate.getSaturation() != 0) {
       return desaturate;
     }
-    return empty;
+    return null;
   }
 
   private void setGreyScale() {
@@ -60,4 +59,3 @@ public class ColourFilters {
 
 
 }
-
