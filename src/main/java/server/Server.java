@@ -494,7 +494,7 @@ public class Server extends Application {
     settings.setOverlay(overlayRoot);
 
     primaryStage.setTitle(gameTitle);
-    primaryStage.getIcons().add(new Image(Path.convert("images/logo.png")));
+    primaryStage.getIcons().add(new Image("images/logo.png"));
 
     scene = new Scene(root, settings.getWindowWidth(), settings.getWindowHeight());
     scene.setCursor(Cursor.CROSSHAIR);

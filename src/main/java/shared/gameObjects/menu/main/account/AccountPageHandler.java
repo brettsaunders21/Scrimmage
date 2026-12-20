@@ -12,7 +12,6 @@ import com.jfoenix.controls.JFXButton;
 import com.jfoenix.controls.JFXButton.ButtonType;
 import com.jfoenix.controls.JFXPasswordField;
 import com.jfoenix.controls.JFXTextField;
-import java.io.File;
 import java.util.UUID;
 import javafx.geometry.Pos;
 import javafx.scene.Group;
@@ -243,20 +242,20 @@ public class AccountPageHandler extends GameObject {
   }
 
   private void renderSkinViewer(int currentSkinID, ImageView[] model) {
-    String start = "images/player/skin".replace('/', File.separatorChar);
+    String start = "images/player/skin" + currentSkinID + "/";
     String end = ".png";
-    model[0].setImage(new Image(start + currentSkinID + File.separator + "head" + end));
-    model[1].setImage(new Image(start + currentSkinID + File.separator + "body" + end));
-    model[2].setImage(new Image(start + currentSkinID + File.separator + "arm" + end));
-    model[3].setImage(new Image(start + currentSkinID + File.separator + "hand" + end));
-    model[4].setImage(new Image(start + currentSkinID + File.separator + "arm" + end));
-    model[5].setImage(new Image(start + currentSkinID + File.separator + "hand" + end));
-    model[6].setImage(new Image(start + currentSkinID + File.separator + "leg" + end));
-    model[7].setImage(new Image(start + currentSkinID + File.separator + "leg" + end));
+    model[0].setImage(new Image(start + "head" + end));
+    model[1].setImage(new Image(start + "body" + end));
+    model[2].setImage(new Image(start + "arm" + end));
+    model[3].setImage(new Image(start + "hand" + end));
+    model[4].setImage(new Image(start + "arm" + end));
+    model[5].setImage(new Image(start + "hand" + end));
+    model[6].setImage(new Image(start + "leg" + end));
+    model[7].setImage(new Image(start + "leg" + end));
     if (settings.getData().hasSkin(currentSkinID))
-      model[8].setImage(new Image(Path.convert("images/blank.png")));
+      model[8].setImage(new Image("images/blank.png"));
     else {
-      model[8].setImage(new Image(Path.convert("images/ui/icons/locked.png")));
+      model[8].setImage(new Image("images/ui/icons/locked.png"));
     }
   }
 
@@ -426,17 +425,17 @@ public class AccountPageHandler extends GameObject {
     Group viewer = new Group();
     final ImageView[] model = new ImageView[9];
 
-    String start = "images/player/skin".replace('/', File.separatorChar);
+    String start = "images/player/skin0/";
     String end = ".png";
-    model[0] = new ImageView(new Image(start + 0 + File.separator + "head" + end));
-    model[1] = new ImageView(new Image(start + 0 + File.separator + "body" + end));
-    model[2] = new ImageView(new Image(start + 0 + File.separator + "arm" + end));
-    model[3] = new ImageView(new Image(start + 0 + File.separator + "hand" + end));
-    model[4] = new ImageView(new Image(start + 0 + File.separator + "arm" + end));
-    model[5] = new ImageView(new Image(start + 0 + File.separator + "hand" + end));
-    model[6] = new ImageView(new Image(start + 0 + File.separator + "leg" + end));
-    model[7] = new ImageView(new Image(start + 0 + File.separator + "leg" + end));
-    model[8] = new ImageView(new Image(Path.convert("images/blank.png")));
+    model[0] = new ImageView(new Image(start + "head" + end));
+    model[1] = new ImageView(new Image(start + "body" + end));
+    model[2] = new ImageView(new Image(start + "arm" + end));
+    model[3] = new ImageView(new Image(start + "hand" + end));
+    model[4] = new ImageView(new Image(start + "arm" + end));
+    model[5] = new ImageView(new Image(start + "hand" + end));
+    model[6] = new ImageView(new Image(start + "leg" + end));
+    model[7] = new ImageView(new Image(start + "leg" + end));
+    model[8] = new ImageView(new Image("images/blank.png"));
 
     viewer.getChildren().addAll(model);
     model[0].setTranslateX(getX() + 17); // Head

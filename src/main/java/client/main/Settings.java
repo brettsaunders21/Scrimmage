@@ -10,6 +10,7 @@ import javafx.scene.Group;
 import javafx.scene.input.KeyCode;
 import javafx.scene.text.Font;
 import shared.handlers.levelHandler.LevelHandler;
+import shared.util.Path;
 
 /**
  * Global settings config of the game. Defines game settings and resource paths.
@@ -60,7 +61,7 @@ public class Settings {
     playersDead = 0;
     this.levelHandler = levelHandler;
     this.gameRoot = gameRoot;
-    resourcesPath = "src" + s + "main" + s + "resources";
+    resourcesPath = Path.getResourcesPath();
     mapsPath = resourcesPath + s + "maps";
     menuPath = resourcesPath + s + "menus";
     musicPath = resourcesPath + s + "audio" + s + "music";

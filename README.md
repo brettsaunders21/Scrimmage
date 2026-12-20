@@ -6,6 +6,10 @@
 Scrimmage is a multiplayer, free for all death match. Players gain score by being the last player remaining in the map. Once this has happened, the map is changed and all players are spawned in again, and the players again fight to the death. The game is terminated by a timer. When the timer runs out, the players are shown on a podium, in the order of their scores.
 
 
+## Download
+
+Get a desktop build from [GitHub Releases](https://github.com/brettsaunders21/Scrimmage/releases). The macOS, Windows, and Linux downloads include Java. See the [player guide](docs/playing.md#download) for which file to choose and how to open it. If no release is listed yet, run from source below.
+
 ## Getting started
 
 Scrimmage is a desktop game. From the repository root, with **JDK 17** and **Maven** installed:
@@ -33,5 +37,4 @@ Core areas of focus:
 * **Henry Fung** - Combat
 * **Matt Hooper** - UI, Lighting and Effects Systems, Animation System
 * **Likkan Chung** - Level Editor, Audio, Settings
-
 
