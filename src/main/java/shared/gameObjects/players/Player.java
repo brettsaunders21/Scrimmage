@@ -4,7 +4,6 @@ import client.handlers.effectsHandler.Particle;
 import client.main.Settings;
 import java.util.Random;
 import java.util.UUID;
-import javafx.application.Platform;
 import javafx.scene.Group;
 import javafx.scene.image.ImageView;
 import javafx.scene.paint.Color;
@@ -321,6 +320,9 @@ public class Player extends GameObject {
    * Adds default weapon of punch to the player
    */
   private void addPunch() {
+    if (myPunch != null && settings.getLevelHandler().getGameObjects().containsKey(myPunch.getUUID())) {
+      settings.getLevelHandler().removeGameObject(myPunch);
+    }
     myPunch = new Punch(getX(), getY(), "myPunch@Player", this, UUID.randomUUID());
     settings.getLevelHandler().addGameObject(myPunch);
     this.holding = myPunch;
@@ -598,19 +600,7 @@ public class Player extends GameObject {
    */
   @Override
   public void removeRender() {
-    if (imageView != null) {
-      imageView.setImage(null);
-      try {
-        Platform.runLater(
-            () -> {
-              root.getChildren().remove(imageView);
-            }
-        );
-      } catch (NullPointerException e) {
-
-      }
-      }
-
+    super.removeRender();
     children.forEach(child -> child.removeRender());
   }
 

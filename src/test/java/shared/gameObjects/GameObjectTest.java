@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.util.UUID;
+import javafx.scene.image.ImageView;
 import org.junit.Before;
 import org.junit.Test;
 import shared.gameObjects.Utils.ObjectType;
@@ -66,6 +67,13 @@ public class GameObjectTest {
     object1.updateCollision();
     object1.updateCollision();
     assertEquals(2, object1.test);
+  }
+
+  @Test
+  public void removeRenderWithoutSceneGraph() {
+    object1.imageView = new ImageView();
+    object1.removeRender();
+    object1.removeRender();
   }
 
   @Test

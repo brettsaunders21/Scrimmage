@@ -8,10 +8,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.UUID;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.scene.Group;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Text;
+import javafx.util.Duration;
 import server.Server;
 import server.ai.Bot;
 import shared.gameObjects.GameObject;
@@ -175,39 +177,27 @@ public class Podium1 extends GameObject {
     }
 
     //Go back
-    new java.util.Timer().schedule(
-        new java.util.TimerTask() {
-          @Override
-          public void run() {
-            Platform.runLater(new Runnable() {
-              @Override
-              public void run() {
-                if (settings.getLevelHandler().getClientPlayer() != null) {
-                  players.remove(settings.getLevelHandler().getClientPlayer());
-                }
-                players.forEach(player -> {
-                  player.removeRender();
-                });
-                players.clear();
-                if (settings.getLevelHandler().isServer()) {
-                  settings.getLevelHandler().changeMap(
-                      new Map("menus/main_menu.map",
-                          Path.convert("src/main/resources/menus/lobby.map")),
-                      true, true);
-                  Server.killServer();
-                } else {
-                  if (!Client.multiplayer)
-                    settings.getLevelHandler().changeMap(
-                        new Map("menus/main_menu.map",
-                            Path.convert("src/main/resources/menus/main_menu.map")),
-                        true, false);
-                }
-              }
-            });
-
-          }
-        }, 15000
-    );
+    Map scoreMap = settings.getLevelHandler().getMap();
+    PauseTransition returnToMenu = new PauseTransition(Duration.seconds(15));
+    returnToMenu.setOnFinished(e -> {
+      if (settings.getLevelHandler().getMap() != scoreMap) {
+        return;
+      }
+      players.remove(settings.getLevelHandler().getClientPlayer());
+      players.forEach(Player::removeRender);
+      players.clear();
+      if (settings.getLevelHandler().isServer()) {
+        settings.getLevelHandler().changeMap(
+            new Map("menus/main_menu.map", Path.convert("src/main/resources/menus/lobby.map")),
+            true, true);
+        Server.killServer();
+      } else if (!Client.multiplayer) {
+        settings.getLevelHandler().changeMap(
+            new Map("menus/main_menu.map", Path.convert("src/main/resources/menus/main_menu.map")),
+            true, false);
+      }
+    });
+    returnToMenu.play();
   }
 
   @Override
@@ -240,4 +230,3 @@ public class Podium1 extends GameObject {
   }
 
 }
-

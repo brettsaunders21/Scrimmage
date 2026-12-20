@@ -26,10 +26,6 @@ public class FleeingThread extends Thread {
    */
   Player targetPlayer;
   /**
-   * Flag that governs the threads main loop
-   */
-  boolean running;
-  /**
    * The time delay used at the end of each loop
    */
   int TIME_TO_SLEEP = 300;
@@ -44,23 +40,28 @@ public class FleeingThread extends Thread {
     this.bot = bot;
     this.plan = plan;
     pathFinder = new AStar(bot, bot.getLevelHandler());
-    running = true;
-    Thread.currentThread().setName("Fleeing Calculator " + bot.getUUID());
+    setName("Fleeing Calculator " + bot.getUUID());
+    setDaemon(true);
   }
 
   @Override
   public void run() {
-    while (running) {
+    while (!isInterrupted()) {
 
       targetPlayer = bot.getTargetPlayer();
       List<boolean[]> tempList = pathFinder.optimise(targetPlayer, FSA.FLEEING);
-      plan.clear();
-      plan.addAll(tempList);
+      synchronized (plan) {
+        if (isInterrupted()) {
+          return;
+        }
+        plan.clear();
+        plan.addAll(tempList);
+      }
 
       try {
         Thread.sleep(TIME_TO_SLEEP);
       } catch (InterruptedException e) {
-        e.printStackTrace();
+        interrupt();
       }
 
     }
@@ -70,7 +71,7 @@ public class FleeingThread extends Thread {
    * Terminated the main thread loop
    */
   public void terminate() {
-    running = false;
+    interrupt();
   }
 
 }
