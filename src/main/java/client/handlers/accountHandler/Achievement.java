@@ -8,7 +8,6 @@ import javafx.scene.layout.Pane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.text.TextAlignment;
-import shared.util.Path;
 
 public class Achievement {
 
@@ -24,8 +23,7 @@ public class Achievement {
   }
 
   public Image getImage() {
-    return new Image(
-        Path.convert("images/Achivements/golden_trophy_" + (status ? "100.png" : "greyed.png")));
+    return new Image("images/Achivements/golden_trophy_" + (status ? "100.png" : "greyed.png"));
   }
 
   public Pane getPane() {

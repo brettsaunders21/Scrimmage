@@ -12,22 +12,22 @@ import java.util.Properties;
  */
 public class SQLConnect {
 
-  private static final String URL = "jdbc:mysql://sql2.freemysqlhosting.net:3306";
-  //  private static final String URL = "jdbc:mysql://REDACTED";
-  private static final String USERNAME = "sql2284965";
-  //  private static final String USERNAME = "REDACTED";
-  private static final String PASSWD = "lU7*jV5%";
 
   /**
    * Sets up the connection
    */
   private static Connection getConnection() throws SQLException {
+    String url = System.getenv("SCRIMMAGE_DB_URL");
+    String username = System.getenv("SCRIMMAGE_DB_USER");
+    String password = System.getenv("SCRIMMAGE_DB_PASSWORD");
+    if (url == null || username == null || password == null) {
+      throw new SQLException("The optional account database is not configured");
+    }
     Properties props = new Properties();
-    props.setProperty("user", USERNAME);
-    props.setProperty("password", PASSWD);
-    return DriverManager.getConnection(URL, props);
+    props.setProperty("user", username);
+    props.setProperty("password", password);
+    return DriverManager.getConnection(url, props);
   }
-  // private static final String PASSWD = "REDACTED";
   private static final String GET_DATA_STATEMENT = "SELECT uuid, achievements, skins, lootbox, money FROM sql2284965.userData WHERE name = ? AND password = ?";
   private static final String CHECK_USERNAME = "SELECT name FROM sql2284965.userData WHERE name = ?";
   private static final String REGISTER_USER = "INSERT INTO sql2284965.userData (uuid, name, password, achievements, skins, lootbox, money) VALUES (?,?,?,?,?,?,?)";

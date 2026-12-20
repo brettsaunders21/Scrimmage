@@ -1,6 +1,5 @@
 package shared.gameObjects.animator;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import javafx.scene.image.Image;
@@ -51,10 +50,9 @@ public class Animator {
 
     for (String s : args) {
       if (s != null) {
-        images.add(new Image(s.replace('/', File.separatorChar).trim()));
+        images.add(new Image(s.replace('\\', '/').trim()));
       } else {
-        images.add(
-            new Image(("images/backgrounds/base.png").replace('/', File.separatorChar).trim()));
+        images.add(new Image("images/backgrounds/base.png"));
       }
     }
 
@@ -80,7 +78,7 @@ public class Animator {
       String animationName, double h, double w, boolean ratio, String... paths) {
     ArrayList<Image> images = new ArrayList<>();
     for (String path : paths) {
-      images.add(new Image(path.replace('/', File.separatorChar).trim(), w, h, ratio, true));
+      images.add(new Image(path.replace('\\', '/').trim(), w, h, ratio, true));
     }
     animations.put(animationName, images);
     // Support for the default animation

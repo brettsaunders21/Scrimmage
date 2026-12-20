@@ -7,6 +7,12 @@ import java.io.File;
  */
 public class Path {
 
+  private static final String SOURCE_RESOURCES = parse("src", "main", "resources");
+
+  public static String getResourcesPath() {
+    return System.getProperty("scrimmage.resources", SOURCE_RESOURCES);
+  }
+
   /**
    * Parses a string array into a valid filepath for the user's system
    *
@@ -29,6 +35,10 @@ public class Path {
    * @return Filepath valid for user's system
    */
   public static String convert(String path) {
-    return path.replace('/', File.separatorChar).trim();
+    String converted = path.replace('/', File.separatorChar).trim();
+    if (converted.startsWith(SOURCE_RESOURCES + File.separator)) {
+      return getResourcesPath() + converted.substring(SOURCE_RESOURCES.length());
+    }
+    return converted;
   }
 }
