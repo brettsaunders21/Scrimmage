@@ -124,7 +124,8 @@ public class ClientNetworkManager {
             PacketMap map = new PacketMap(message);
             Client.levelHandler.changeMap(
                 new Map("menus/multi.map", Path.convert(map.getMap())),
-                true, false);
+                false, false);
+            break;
 
           case 7:
             PacketGameState gameState = new PacketGameState(message);
