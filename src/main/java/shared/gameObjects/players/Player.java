@@ -712,6 +712,15 @@ public class Player extends GameObject {
     reset();
   }
 
+  public void resetAfterMatch() {
+    rb.setVelocity(Vector2.Zero());
+    sourceOfDeath = null;
+    score = 0;
+    lastInputCount = 0;
+    leftKey = rightKey = jumpKey = throwHoldingKey = click = deattach = false;
+    grounded = jumped = punched = false;
+  }
+
   private void limbsReset() {
     children.forEach(child -> ((Limb) child).reset());
     handLeft.reset();

@@ -169,7 +169,11 @@ public class ConnectionHandler extends Thread {
     Client.multiplayer = false;
     Client.settings.setMultiplayer(false);
     Client.pendingInputs.clear();
+    Client.inputSequenceNumber = 0;
+    Client.sendUpdate = false;
+    Client.timeRemaining = 0;
     Client.levelHandler.removeRemotePlayers();
+    Client.levelHandler.getClientPlayer().resetAfterMatch();
     Client.levelHandler.changeMap(
         new Map("menus/main_menu.map", Path.convert("src/main/resources/menus/main_menu.map")),
         true, false);
