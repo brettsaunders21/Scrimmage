@@ -14,7 +14,7 @@ sequenceDiagram
     loop While connected
         C->>S: TCP 4445 — input and object resend requests
         Note over S: Apply queued inputs and run the simulation
-        S-->>C: TCP 4445 — map changes, clock, objects, results and return to lobby
+        S-->>C: TCP 4445 — map changes, clock, objects, combat state and results
         S-->>C: UDP 4446 — frequent world-state updates only
         Note over C: Apply snapshots and smooth movement
     end

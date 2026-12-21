@@ -13,6 +13,7 @@ import shared.gameObjects.GameObject;
 import shared.gameObjects.Utils.TimePosition;
 import shared.gameObjects.players.Limbs.Arm;
 import shared.gameObjects.players.Player;
+import shared.gameObjects.weapons.Weapon;
 import shared.handlers.levelHandler.Map;
 import shared.packets.PacketAward;
 import shared.packets.PacketDelete;
@@ -57,7 +58,7 @@ public class ClientNetworkManager {
         if (buffer.size() >= 2 && buffer.get(0).getTimestamp().before(now) && now
             .before(buffer.get(1).getTimestamp())) {
           Vector2 pos0 = buffer.get(0).getPosition();
-          Vector2 pos1 = buffer.get(1).getPosition();
+            Vector2 pos1 = buffer.get(1).getPosition();
           Long t0 = buffer.get(0).getTimestamp().getTime();
           Long t1 = buffer.get(1).getTimestamp().getTime();
           Long tnow = now.getTime();
@@ -66,6 +67,10 @@ public class ClientNetworkManager {
               .setX(pos0.getX() + (pos1.getX() - pos0.getX()) * (tnow - t0) / (t1 - t0));
           gameObject
               .setY(pos0.getY() + (pos1.getY() - pos0.getY()) * (tnow - t0) / (t1 - t0));
+        } else if (buffer.get(0).getTimestamp().before(now)) {
+          Vector2 latest = buffer.get(buffer.size() - 1).getPosition();
+          gameObject.setX(latest.getX());
+          gameObject.setY(latest.getY());
         }
       }
     });
@@ -95,7 +100,7 @@ public class ClientNetworkManager {
         player.leftKey = input.isLeftKey();
         player.rightKey = input.isRightKey();
         player.click = false; // Don't want extra bullets
-        player.applyInput();
+        player.applyMultiplayerInput();
         j++;
       }
     }
@@ -124,16 +129,39 @@ public class ClientNetworkManager {
         if (player != null) {
           Client.levelHandler.removePlayer(player);
         }
+      } else if (message.startsWith("COMBAT_PLAYER,")) {
+        String[] fields = message.split(",");
+        Player player = Client.levelHandler.getPlayers().get(UUID.fromString(fields[1]));
+        if (player != null) {
+          player.applyCombatState(Integer.parseInt(fields[2]), Boolean.parseBoolean(fields[3]),
+              Integer.parseInt(fields[4]), Boolean.parseBoolean(fields[5]),
+              Double.parseDouble(fields[6]), Double.parseDouble(fields[7]));
+        }
+      } else if (message.startsWith("COMBAT_WEAPON,")) {
+        String[] fields = message.split(",");
+        GameObject object = Client.levelHandler.getGameObjects().get(UUID.fromString(fields[1]));
+        if (object instanceof Weapon weapon) {
+          Player owner = fields[2].isEmpty() ? null
+              : Client.levelHandler.getPlayers().get(UUID.fromString(fields[2]));
+          weapon.applyCombatState(owner, Integer.parseInt(fields[3]));
+        }
       } else {
         processPacket(connection, message);
       }
     }
     String state = connection.latestState.getAndSet(null);
     if (state != null) {
-      int separator = state.indexOf(',');
-      if (separator > 0 && state.substring(0, separator).equals(
-          Integer.toString(connection.mapGeneration)) && state.startsWith("7,", separator + 1)) {
-        processPacket(connection, state.substring(separator + 1));
+      String[] fields = state.split(",", 3);
+      if (fields.length == 3 && fields[0].equals(Integer.toString(connection.mapGeneration))
+          && fields[2].startsWith("7,")) {
+        try {
+          long sequence = Long.parseLong(fields[1]);
+          if (sequence > connection.stateSequence) {
+            connection.stateSequence = sequence;
+            processPacket(connection, fields[2]);
+          }
+        } catch (NumberFormatException ignored) {
+        }
       }
     }
     Client.timeRemaining = (int) Math.max(0,
@@ -155,6 +183,7 @@ public class ClientNetworkManager {
           case 3:
             PacketMap map = new PacketMap(message);
             connection.mapGeneration = map.getGeneration();
+            connection.stateSequence = -1;
             connection.matchDeadline = map.getSeconds() == 0 ? 0
                 : System.nanoTime() + map.getSeconds() * 1_000_000_000L;
             Client.pendingInputs.clear();
@@ -166,6 +195,9 @@ public class ClientNetworkManager {
             Client.levelHandler.changeMap(
                 new Map(map.getMap(), Path.convert(map.getMap())),
                 false, false);
+            if (map.getMap().endsWith("/lobby.map")) {
+              Client.levelHandler.getPlayers().values().forEach(player -> player.setScore(0));
+            }
             break;
 
           case 7:
@@ -179,7 +211,14 @@ public class ClientNetworkManager {
                   PacketReSend reSend = new PacketReSend(key);
                   Client.connectionHandler.send(reSend.getString());
                 } else {
-                  if (!entity_interpolation || gameObject.getUUID().equals(Client.levelHandler
+                  if (gameObject instanceof Player player) {
+                    player.setLastInputCount(Integer.parseInt(value.split(";")[6]));
+                  }
+                  if (gameObject instanceof Player player && player == Client.levelHandler.getClientPlayer()) {
+                    String[] parts = value.split(";");
+                    player.setX(Double.parseDouble(parts[2]));
+                    player.setY(Double.parseDouble(parts[3]));
+                  } else if (!entity_interpolation || gameObject.getUUID().equals(Client.levelHandler
                       .getClientPlayer().getUUID())) {
                     gameObject.setState(value, setStateSnap);
                   } else {
@@ -276,14 +315,15 @@ public class ClientNetworkManager {
     if (prediction) {
       Client.levelHandler.getClientPlayer().update();
     }
-    Client.levelHandler.getPlayers().forEach((key, player) ->
-        player.getChildren().forEach(child -> {
-          child.update();
-          if (child instanceof Arm) {
-            child.getChildren().forEach(childChild -> childChild.update());
-          }
-        })
-    );
+    Client.levelHandler.getPlayers().forEach((key, player) -> {
+      player.updateNetworkPresentation();
+      player.getChildren().forEach(child -> {
+        child.update();
+        if (child instanceof Arm) {
+          child.getChildren().forEach(childChild -> childChild.update());
+        }
+      });
+    });
 
     //Interpolate Networked Entities
     if (Client.multiplayer && entity_interpolation) {

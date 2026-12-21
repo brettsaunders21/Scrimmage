@@ -483,7 +483,9 @@ public class Client extends Application {
         }
 
         while (accumulatedTime >= 2 * timeStep) {
-          levelHandler.getGameObjects().forEach((key, gameObject) -> gameObject.update());
+          if (!multiplayer) {
+            levelHandler.getGameObjects().forEach((key, gameObject) -> gameObject.update());
+          }
           accumulatedTime -= timeStep;
         }
 

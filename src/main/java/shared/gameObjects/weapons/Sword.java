@@ -85,6 +85,7 @@ public class Sword extends Melee {
     }
 
     // start here
+    updateHolderHandPos();
     imageView.getTransforms().clear();
 
     double mouseX = holder.mouseX;

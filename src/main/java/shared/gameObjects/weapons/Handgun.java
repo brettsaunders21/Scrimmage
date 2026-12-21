@@ -11,6 +11,7 @@ import shared.util.maths.Vector2;
  * The Handgun class.
  */
 public class Handgun extends Gun {
+  private static final long serialVersionUID = 4839200391140362099L;
 
   /**
    * Path to image
@@ -61,7 +62,8 @@ public class Handgun extends Gun {
 
   @Override
   public void fire(double mouseX, double mouseY) {
-    if (canFire()) {
+    if (holder != null && canFire()) {
+      updateHolderHandPos();
       UUID uuid = UUID.randomUUID();
       //Vector2 playerCentre = ((BoxCollider) (holder.getComponent(ComponentType.COLLIDER))).getCentre(); // centre = body.centre
       Vector2 playerCentre = new Vector2(holderHandPos[0], holderHandPos[1]); // centre = main hand
@@ -105,6 +107,7 @@ public class Handgun extends Gun {
     }
 
     imageView.getTransforms().clear();
+    updateHolderHandPos();
 
     double mouseX = holder.mouseX;
     double mouseY = holder.mouseY;

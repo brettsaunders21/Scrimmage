@@ -23,6 +23,7 @@ import shared.util.maths.Vector2;
  * The abstract class of all weapons in the game.
  */
 public abstract class Weapon extends GameObject {
+  private static final long serialVersionUID = -1375927918560925897L;
 
   /**
    * Cooldown of a weapon = MAX_COOLDOWN - fireRate. For every frame, deduct cooldown by 1. If
@@ -171,7 +172,7 @@ public abstract class Weapon extends GameObject {
     this.pivotX = pivotX;
     this.pivotY = pivotY;
     this.holder = holder;
-    holderHandPos = new double[]{};
+    holderHandPos = new double[]{x, y};
     this.rotate = new Rotate();
     this.rotate.setPivotX(this.pivotX);
     this.rotate.setPivotY(this.pivotY);
@@ -195,6 +196,12 @@ public abstract class Weapon extends GameObject {
     this.rotate.setPivotX(this.pivotX);
     this.rotate.setPivotY(this.pivotY);
     imageView.getTransforms().add(rotate);
+    updateHolderHandPos();
+  }
+
+  protected void updateHolderHandPos() {
+    double[] position = getHolderHandPos();
+    holderHandPos = position == null ? new double[]{getX(), getY()} : position;
   }
 
   /**
@@ -238,6 +245,10 @@ public abstract class Weapon extends GameObject {
     } else if (holder != null) {
       if (holder.getHandLeft().isDeattached() || holder.getHandRight().isDeattached()
           || holder.getHealth() <= 0) {
+        if (holder.getHolding() == this) {
+          holder.usePunch();
+        }
+        holder = null;
         setCollectable();
       } else {
         holderHandPos = getHolderHandPos();
@@ -409,7 +420,7 @@ public abstract class Weapon extends GameObject {
   @Override
   public void OnTriggerEnter(Collision col) {
     GameObject g = col.getCollidedObject();
-    if (g != null && (g instanceof Player)) {
+    if (holder == null && !startedThrowing && g instanceof Player) {
       Player p = (Player) g;
       if (p.getHolding() == null || p.getHolding() instanceof Punch && p.canHold()) {
         setHolder(p);
@@ -547,7 +558,27 @@ public abstract class Weapon extends GameObject {
     if (p != null) {
       this.holder = p;
       p.setHolding(this);
+      updateHolderHandPos();
     }
+  }
+
+  public void applyCombatState(Player owner, int ammo) {
+    if (holder != owner) {
+      if (holder != null && holder.getHolding() == this) {
+        holder.usePunch();
+      }
+      holder = owner;
+      if (owner != null) {
+        boolean aimingLeft = owner.isAimingLeft();
+        owner.setHolding(this);
+        owner.setAimingLeft(aimingLeft);
+      } else {
+        imageView.getTransforms().clear();
+        imageView.setScaleX(1);
+      }
+    }
+    this.ammo = ammo;
+    updateHolderHandPos();
   }
 
   /**

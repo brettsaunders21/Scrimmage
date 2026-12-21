@@ -210,6 +210,7 @@ public abstract class Gun extends Weapon {
   public void render() {
     super.render();
     if (!(startedThrowing || holder == null)) {
+      updateHolderHandPos();
       imageView.getTransforms().clear();
       // Rotate and translate the image
       if (holder.isAimingLeft()) {

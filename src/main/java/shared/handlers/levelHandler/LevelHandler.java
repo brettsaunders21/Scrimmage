@@ -52,6 +52,7 @@ public class LevelHandler {
   private Settings settings;
   private boolean isServer;
   private boolean changingMap;
+  private ArrayList<Vector2> spawns = new ArrayList<>();
   private Server server;
 
   /**
@@ -167,6 +168,7 @@ public class LevelHandler {
       background = null;
     }
     settings.resetDeaths();
+    spawns.clear();
     gameObjects.keySet().removeAll(players.keySet());
     gameObjects.keySet().removeAll(bots.keySet());
     gameObjects.keySet().removeAll(limbs.keySet());
@@ -183,6 +185,9 @@ public class LevelHandler {
           if (gameObject.getId() == ObjectType.MapDataObject) {
             this.background = ((MapDataObject) gameObject).getBackground();
             ArrayList<Vector2> spawnPoints = ((MapDataObject) gameObject).getSpawnPoints();
+            if (spawnPoints != null) {
+              spawns.addAll(spawnPoints);
+            }
             this.map.setGameState(((MapDataObject) gameObject).getGameState());
             if (this.background != null) {
               background.initialise(backgroundGroup, settings);
@@ -192,8 +197,12 @@ public class LevelHandler {
               players.forEach(
                   (key2, player) -> {
                     Vector2 spawn = spawnPoints.get(0);
-                    player.setX(spawn.getX());
-                    player.setY(spawn.getY());
+                    if (isServer) {
+                      player.respawn(new Vector2(spawn.getX(), spawn.getY()));
+                    } else {
+                      player.setX(spawn.getX());
+                      player.setY(spawn.getY());
+                    }
                     spawnPoints.remove(0);
                   });
             }
@@ -228,8 +237,6 @@ public class LevelHandler {
           musicPlayer.playMusicPlaylist(PLAYLIST.MENU);
           break;
       }
-    } else {
-      server.sendObjects(gameObjects);
     }
   }
 
@@ -410,6 +417,19 @@ public class LevelHandler {
     players.remove(player.getUUID());
     player.throwHolding();
     removePlayerObject(player);
+  }
+
+  public void respawnPlayers() {
+    Collections.shuffle(spawns);
+    int index = 0;
+    for (Player player : players.values()) {
+      if (index < spawns.size()) {
+        Vector2 spawn = spawns.get(index++);
+        player.respawn(new Vector2(spawn.getX(), spawn.getY()));
+      } else {
+        player.reset();
+      }
+    }
   }
 
   private void removePlayerObject(GameObject object) {

@@ -26,13 +26,19 @@ public class PacketGameState extends Packet {
    */
   public PacketGameState(ArrayList<GameObject> gameObjects, boolean sendAll) {
     packetID = PacketID.GAMESTATE.getID();
-    data = "" + packetID + "," + lastProcessedInput;
+    StringBuilder snapshot = new StringBuilder().append(packetID).append(',')
+        .append(lastProcessedInput);
     for (GameObject object : gameObjects) {
-      if (object.getState() != "" && object.isNetworkStateUpdate() || sendAll) {
+      if (object.isNetworkStateUpdate() || sendAll) {
+        String state = object.getState();
+        if (state == null || state.isEmpty()) {
+          continue;
+        }
         update = true;
-        data += "," + object.getState();
+        snapshot.append(',').append(state);
       }
     }
+    data = snapshot.toString();
   }
 
   /**
