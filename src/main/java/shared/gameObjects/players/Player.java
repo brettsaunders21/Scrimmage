@@ -29,6 +29,7 @@ import shared.physics.types.RigidbodyType;
 import shared.util.maths.Vector2;
 
 public class Player extends GameObject {
+  private static final long serialVersionUID = -2198681237514921433L;
 
   /**
    * The speed of the player in pixels per update frame
@@ -672,6 +673,49 @@ public class Player extends GameObject {
       diedThisUpdate = true;
     }
     this.setActive(true);
+  }
+
+  public void applyCombatState(int health, boolean active, int score, boolean aimingLeft,
+      double aimX, double aimY) {
+    if (active && !isActive()) {
+      reset();
+    } else if (!active && isActive()) {
+      this.diedThisUpdate = true;
+      this.usePunch();
+      children.forEach(GameObject::destroy);
+    }
+    this.health = health;
+    this.active = active;
+    this.score = score;
+    this.aimLeft = aimingLeft;
+    this.mouseX = aimX;
+    this.mouseY = aimY;
+  }
+
+  public void updateNetworkPresentation() {
+    updateAnimationTimer();
+    if (this == settings.getLevelHandler().getClientPlayer()) {
+      applyFilter();
+      if (!isActive() && diedThisUpdate) {
+        youDied.setLayoutY(settings.getGrisPos(10));
+        youDied.setLayoutX((settings.getMapWidth() - youDied.getLayoutBounds().getWidth()) / 2);
+        settings.getOverlay().getChildren().add(youDied);
+        diedThisUpdate = false;
+      }
+    }
+  }
+
+  public void respawn(Vector2 spawn) {
+    getTransform().setPos(spawn);
+    rb.setVelocity(Vector2.Zero());
+    limbsReset();
+    reset();
+  }
+
+  private void limbsReset() {
+    children.forEach(child -> ((Limb) child).reset());
+    handLeft.reset();
+    handRight.reset();
   }
 
   /**

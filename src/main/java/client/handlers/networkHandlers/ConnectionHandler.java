@@ -36,6 +36,7 @@ public class ConnectionHandler extends Thread {
   private volatile DatagramSocket udpSocket;
   private volatile boolean leaving;
   int mapGeneration = -1;
+  long stateSequence = -1;
   long matchDeadline;
 
   public ConnectionHandler(String address) {

@@ -40,6 +40,7 @@ import shared.gameObjects.objects.ObjectManager;
 import shared.gameObjects.players.Limb;
 import shared.gameObjects.players.Player;
 import shared.gameObjects.weapons.Punch;
+import shared.gameObjects.weapons.Weapon;
 import shared.handlers.levelHandler.LevelHandler;
 import shared.handlers.levelHandler.Map;
 import shared.packets.PacketGameState;
@@ -79,7 +80,10 @@ public class Server extends Application {
   private static final int PODIUM_SECONDS = 15;
   private final LinkedHashMap<ServerReceiver, Player> connected = new LinkedHashMap<>();
   private long deadline;
+  private long roundRespawn;
   private int mapGeneration;
+  private long stateSequence;
+  private java.util.Map<UUID, String> combatState = new LinkedHashMap<>();
   private ConcurrentMap<Player, BlockingQueue<PacketInput>> inputQueue;
   private ServerSocket serverSocket = null;
   private int serverPort = 4446;
@@ -168,7 +172,8 @@ public class Server extends Application {
     sendAllObjects.set(false);
 
     if (gameState.isUpdate()) {
-      byte[] buffer = (mapGeneration + "," + gameState.getString()).getBytes(StandardCharsets.UTF_8);
+      byte[] buffer = (mapGeneration + "," + stateSequence++ + "," + gameState.getString())
+          .getBytes(StandardCharsets.UTF_8);
       if (buffer.length > 65507) {
         return;
       }
@@ -181,6 +186,27 @@ public class Server extends Application {
         }
       }
     }
+  }
+
+  private void sendCombatState() {
+    java.util.Map<UUID, String> nextState = new LinkedHashMap<>();
+    levelHandler.getPlayers().values().forEach(player -> nextState.put(player.getUUID(),
+        "COMBAT_PLAYER," + player.getUUID() + "," + player.getHealth() + "," + player.isActive()
+            + "," + player.getScore() + "," + player.isAimingLeft() + "," + player.mouseX
+            + "," + player.mouseY));
+    levelHandler.getGameObjects().values().forEach(object -> {
+      if (object instanceof Weapon weapon && !(weapon instanceof Punch)) {
+        nextState.put(weapon.getUUID(), "COMBAT_WEAPON," + weapon.getUUID() + ","
+            + (weapon.getHolder() == null ? "" : weapon.getHolder().getUUID()) + ","
+            + weapon.getAmmo());
+      }
+    });
+    nextState.forEach((id, message) -> {
+      if (!message.equals(combatState.get(id))) {
+        connected.keySet().forEach(peer -> peer.send(message));
+      }
+    });
+    combatState = nextState;
   }
 
   /**
@@ -228,10 +254,15 @@ public class Server extends Application {
     if (shouldStartMatch(serverState, alive.size())) {
       startMatch();
     } else if (serverState == ServerState.IN_GAME && alive.size() <= 1) {
-      alive.forEach(player -> player.increaseScore());
-      levelHandler.getPlayers().forEach((uuid, player) -> player.reset());
+      if (roundRespawn == 0) {
+        alive.forEach(Player::increaseScore);
+        roundRespawn = System.nanoTime() + 1_000_000_000L;
+      } else if (System.nanoTime() >= roundRespawn) {
+        levelHandler.respawnPlayers();
+        roundRespawn = 0;
+      }
     } else if (serverState == ServerState.WAITING_FOR_READYUP && alive.isEmpty()) {
-      levelHandler.getPlayers().values().forEach(Player::reset);
+      levelHandler.respawnPlayers();
     }
   }
 
@@ -267,6 +298,8 @@ public class Server extends Application {
 
   private void changeMap(Map map, int seconds) {
     mapGeneration++;
+    roundRespawn = 0;
+    combatState.clear();
     if (serverState == ServerState.PODIUM) {
       levelHandler.getPlayers().values().forEach(player ->
           sendToClients(("SCORE," + player.getUUID() + "," + player.getScore())
@@ -314,13 +347,14 @@ public class Server extends Application {
           }
         }
 
-        /** Check Conditions */
-        checkConditions();
-
         /** Process Update */
         if (serverState != ServerState.PODIUM) {
           updateSimulation();
+          if (!connected.isEmpty()) {
+            sendCombatState();
+          }
         }
+        checkConditions();
 
         scaleRendering(primaryStage);
 
@@ -348,7 +382,7 @@ public class Server extends Application {
     if (connected.isEmpty()) {
       return;
     }
-    for (GameObject object : gameobjects.values()) {
+    for (GameObject object : new ArrayList<>(gameobjects.values())) {
       byte[] data = serializeObject(object);
       if (data != null) {
         sendToClients(data, true);
@@ -359,6 +393,9 @@ public class Server extends Application {
   private byte[] serializeObject(GameObject object) {
     if (object instanceof Limb || object instanceof Punch) {
       return null;
+    }
+    if (!javafx.application.Platform.isFxApplicationThread()) {
+      throw new IllegalStateException("World snapshots must be captured on the simulation thread");
     }
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     try (ObjectOutputStream output = new ObjectOutputStream(bytes)) {
@@ -405,7 +442,13 @@ public class Server extends Application {
     levelHandler.addPlayer(player, joinPacket.getPlayerSkin());
     connected.put(peer, player);
     inputQueue.put(player, new ArrayBlockingQueue<>(120));
-    levelHandler.getGameObjects().keySet().forEach(id -> resendObject(peer, id));
+    levelHandler.getPlayers().keySet().forEach(id -> resendObject(peer, id));
+    levelHandler.getGameObjects().values().forEach(object -> {
+      if (object instanceof Weapon) {
+        resendObject(peer, object.getUUID());
+      }
+    });
+    combatState.values().forEach(peer::send);
     if (connected.size() == maxPlayers) {
       serverState = ServerState.WAITING_FOR_READYUP;
     }

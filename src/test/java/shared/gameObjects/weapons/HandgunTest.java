@@ -1,6 +1,7 @@
 package shared.gameObjects.weapons;
 
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 
 import java.util.UUID;
 import org.junit.BeforeClass;
@@ -19,5 +20,11 @@ public class HandgunTest {
   public void test1() {
 
     assertTrue(true);
+  }
+
+  @Test
+  public void gripHasCoordinatesBeforeFirstUpdate() {
+    assertEquals(-20, handgun.getGripFlipX(), 0.01);
+    assertEquals(-10, handgun.getGripFlipY(), 0.01);
   }
 }
