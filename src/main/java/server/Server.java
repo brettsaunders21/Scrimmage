@@ -6,27 +6,26 @@ import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
-import java.net.UnknownHostException;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Timer;
-import java.util.TimerTask;
+import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import javafx.animation.AnimationTimer;
 import javafx.application.Application;
-import javafx.application.Platform;
 import javafx.scene.Cursor;
 import javafx.scene.Group;
 import javafx.scene.Scene;
@@ -38,8 +37,9 @@ import org.apache.logging.log4j.Logger;
 import shared.gameObjects.GameObject;
 import shared.gameObjects.MapDataObject;
 import shared.gameObjects.objects.ObjectManager;
+import shared.gameObjects.players.Limb;
 import shared.gameObjects.players.Player;
-import shared.gameObjects.rendering.ColourFilters;
+import shared.gameObjects.weapons.Punch;
 import shared.handlers.levelHandler.LevelHandler;
 import shared.handlers.levelHandler.Map;
 import shared.packets.PacketGameState;
@@ -66,14 +66,8 @@ public class Server extends Application {
    */
   public static Settings settings;
   private static Group gameRoot;
-  /**
-   * The number of players connected
-   */
-  public final AtomicInteger playerCount = new AtomicInteger(0);
-  private static final AtomicBoolean running = new AtomicBoolean(false);
   private final AtomicBoolean sendAllObjects = new AtomicBoolean(false);
-  private final AtomicBoolean gameOver = new AtomicBoolean(false);
-  private final AtomicInteger counter = new AtomicInteger(0);
+  private int counter;
   private final int maxPlayers = 2;
   private final int serverUpdateRate = 3;
   private final String gameTitle = "SERVER";
@@ -81,19 +75,15 @@ public class Server extends Application {
    * Current game state of the server
    */
   public ServerState serverState;
-  private boolean startedGame;
-  private int timeRemaining;
-  private int timeLimit = 1;
-  private Timer timer = new Timer("Timer", true);
-  private ArrayList<InetAddress> connectedList = new ArrayList<>();
-  private List connected = Collections.synchronizedList(connectedList);
-  private String threadName;
+  private static final int MATCH_SECONDS = 60;
+  private static final int PODIUM_SECONDS = 15;
+  private final LinkedHashMap<ServerReceiver, Player> connected = new LinkedHashMap<>();
+  private long deadline;
+  private int mapGeneration;
   private ConcurrentMap<Player, BlockingQueue<PacketInput>> inputQueue;
-  private int playerLastCount = 0;
   private ServerSocket serverSocket = null;
   private int serverPort = 4446;
   private ExecutorService executor;
-  private Server server;
   private DatagramSocket socket;
   //Rendering
   private Group root;
@@ -113,53 +103,15 @@ public class Server extends Application {
   }
 
   /**
-   * The end of the game, resets game back to main menu
-   */
-  public static void endGame() {
-    // remove desaturation
-    ColourFilters filter = new ColourFilters();
-    filter.setDesaturate(0);
-    filter.applyFilter(gameRoot, "desaturation");
-    //Show Scores
-    levelHandler.changeMap(
-        new Map("menus/score.map", Path.convert("src/main/resources/menus/score.map")),
-        true, true);
-  }
-
-  /**
    * Send data to clients
    *
    * @param buffer Data as a byte array
    * @param object If true, server is sending objects
    */
   public void sendToClients(byte[] buffer, boolean object) {
-    synchronized (connected) {
-      connected.forEach(
-          address -> {
-            try {
-              //Send buffer size to set
-              byte[] lengthBuffer = ("length:" + buffer.length).getBytes();
-              DatagramPacket packet = new DatagramPacket(lengthBuffer, lengthBuffer.length,
-                  (InetAddress) address, serverPort);
-              socket.send(packet);
-
-              if (object) {
-                packet = new DatagramPacket("object".getBytes(), "object".getBytes().length,
-                    (InetAddress) address, serverPort);
-                socket.send(packet);
-              }
-
-              packet = new DatagramPacket(buffer, buffer.length,
-                  (InetAddress) address, serverPort);
-              socket.send(packet);
-              LOGGER.debug("SEND: " + new String(buffer));
-            } catch (UnknownHostException e) {
-              e.printStackTrace();
-            } catch (IOException e) {
-              e.printStackTrace();
-            }
-          });
-    }
+    String message = object ? "OBJECT," + Base64.getEncoder().encodeToString(buffer)
+        : new String(buffer, StandardCharsets.UTF_8);
+    connected.keySet().forEach(peer -> peer.send(message));
   }
 
   //Updates the Physics of the objects on the Server
@@ -195,25 +147,12 @@ public class Server extends Application {
    *
    * @param player Player to add
    */
-  public void add(Player player) {
-    inputQueue.put(player, new LinkedBlockingQueue<PacketInput>());
-  }
-
-
-  /**
-   * Gets the queue of items for a specific client
-   *
-   * @param player Player to get inputs for
-   * @return Queue of player inputs received and not processed
-   */
-  public BlockingQueue<PacketInput> getQueue(Player player) {
-    BlockingQueue<PacketInput> toRet = new LinkedBlockingQueue<>();
-    try {
-      toRet = inputQueue.get(player);
-    } catch (Exception e) {
-
+  public void queueInput(Player player, PacketInput input) {
+    BlockingQueue<PacketInput> queue = inputQueue.get(player);
+    if (queue != null && !queue.offer(input)) {
+      queue.poll();
+      queue.offer(input);
     }
-    return toRet;
   }
 
   private void sendWorldState() {
@@ -229,8 +168,18 @@ public class Server extends Application {
     sendAllObjects.set(false);
 
     if (gameState.isUpdate()) {
-      byte[] buffer = gameState.getData();
-      sendToClients(buffer, false);
+      byte[] buffer = (mapGeneration + "," + gameState.getString()).getBytes(StandardCharsets.UTF_8);
+      if (buffer.length > 65507) {
+        return;
+      }
+      for (ServerReceiver peer : connected.keySet()) {
+        InetAddress address = peer.getSocket().getInetAddress();
+        try {
+          socket.send(new DatagramPacket(buffer, buffer.length, address, serverPort));
+        } catch (IOException e) {
+          LOGGER.debug("Unable to send world state to " + address, e);
+        }
+      }
     }
   }
 
@@ -238,19 +187,19 @@ public class Server extends Application {
    * Initializes the Server
    */
   public void init() {
-    server = this;
-    executor = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
-    threadName = "Server";
+    executor = Executors.newCachedThreadPool(task -> {
+      Thread thread = new Thread(task, "LAN server receiver");
+      thread.setDaemon(true);
+      return thread;
+    });
     settings = new Settings(levelHandler, gameRoot);
-    running.set(true);
-    startedGame = false;
     settings.setLevelHandler(levelHandler);
     inputQueue = new ConcurrentHashMap<>();
     try {
       this.serverSocket = new ServerSocket(4445);
       this.socket = new DatagramSocket();
     } catch (IOException e) {
-      e.printStackTrace();
+      throw new IllegalStateException("Could not open Scrimmage LAN server on TCP 4445", e);
     }
     serverState = ServerState.WAITING_FOR_PLAYERS;
   }
@@ -263,7 +212,7 @@ public class Server extends Application {
   }
 
   private void checkConditions() {
-    if (serverState == ServerState.WAITING_FOR_PLAYERS || gameOver.get()) {
+    if (serverState == ServerState.WAITING_FOR_PLAYERS || serverState == ServerState.PODIUM) {
       return;
     }
     ArrayList<Player> alive = new ArrayList<>();
@@ -278,9 +227,11 @@ public class Server extends Application {
       }
     if (shouldStartMatch(serverState, alive.size())) {
       startMatch();
-    } else if (alive.size() <= 1) {
+    } else if (serverState == ServerState.IN_GAME && alive.size() <= 1) {
       alive.forEach(player -> player.increaseScore());
       levelHandler.getPlayers().forEach((uuid, player) -> player.reset());
+    } else if (serverState == ServerState.WAITING_FOR_READYUP && alive.isEmpty()) {
+      levelHandler.getPlayers().values().forEach(Player::reset);
     }
   }
 
@@ -292,46 +243,40 @@ public class Server extends Application {
    * Begin the timer
    */
   private void startMatch() {
-    if (!startedGame) {
-      serverState = ServerState.IN_GAME;
-      Map nextMap = levelHandler.pollPlayList();
-      String relativeMap = Paths.get(Path.getResourcesPath()).relativize(Paths.get(nextMap.getPath()))
-          .toString().replace('\\', '/');
-      sendToClients(new PacketMap("src/main/resources/" + relativeMap, true).getData(), false);
-      levelHandler.changeMap(nextMap, true, true);
-      timeRemaining = timeLimit * 60;
-      Timer secondsTimer = new Timer();
-      secondsTimer.scheduleAtFixedRate(new TimerTask() {
-        @Override
-        public void run() {
-          System.out.println(String
-              .format("%d:%d", timeRemaining / 60, timeRemaining - ((timeRemaining / 60) * 60)));
-          timeRemaining -= 1;
-        }
-      }, 0, 1000);
-
-      long delay = 1000l * 60l * timeLimit;
-      timer.schedule(new TimerTask() {
-        @Override
-        public void run() {
-          Platform.runLater(new Runnable() {
-            @Override
-            public void run() {
-              endGame();
-              gameOver.set(true);
-              secondsTimer.cancel();
-            }
-          });
-        }
-      }, delay);
-
-      startedGame = true;
-      serverState = ServerState.IN_GAME;
-    }
+    serverState = ServerState.IN_GAME;
+    changeMap(levelHandler.pollPlayList(), MATCH_SECONDS);
   }
 
-  public static void killServer() {
-    running.set(false);
+  private void returnToLobby() {
+    serverState = connected.size() == maxPlayers ? ServerState.WAITING_FOR_READYUP
+        : ServerState.WAITING_FOR_PLAYERS;
+    levelHandler.getPlayers().values().forEach(player -> player.setScore(0));
+    changeMap(menuMap("lobby"), 0);
+  }
+
+  private static Map menuMap(String name) {
+    String path = "menus/" + name + ".map";
+    return new Map(path, Path.convert("src/main/resources/" + path));
+  }
+
+  private PacketMap mapPacket(Map map, int seconds) {
+    String relative = Paths.get(Path.getResourcesPath()).relativize(Paths.get(map.getPath()))
+        .toString().replace('\\', '/');
+    return new PacketMap("src/main/resources/" + relative, mapGeneration, seconds);
+  }
+
+  private void changeMap(Map map, int seconds) {
+    mapGeneration++;
+    if (serverState == ServerState.PODIUM) {
+      levelHandler.getPlayers().values().forEach(player ->
+          sendToClients(("SCORE," + player.getUUID() + "," + player.getScore())
+              .getBytes(StandardCharsets.UTF_8), false));
+    }
+    inputQueue.values().forEach(BlockingQueue::clear);
+    sendToClients(mapPacket(map, seconds).getData(), false);
+    levelHandler.changeMap(map, true, true);
+    sendAllObjects.set(true);
+    deadline = seconds == 0 ? 0 : System.nanoTime() + seconds * 1_000_000_000L;
   }
 
   @Override
@@ -340,9 +285,18 @@ public class Server extends Application {
     levelHandler = new LevelHandler(settings, backgroundRoot, gameRoot, this);
     settings.setLevelHandler(levelHandler);
     settings.setGameRoot(gameRoot);
-    LOGGER.debug("Running " + threadName);
-    /** Receiver from clients */
-    executor.execute(new ServerReceiver(this, serverSocket, connected));
+    executor.execute(() -> {
+      while (!serverSocket.isClosed()) {
+        try {
+          Socket peer = serverSocket.accept();
+          executor.execute(new ServerReceiver(this, peer));
+        } catch (IOException e) {
+          if (!serverSocket.isClosed()) {
+            LOGGER.warn("Unable to accept LAN connection", e);
+          }
+        }
+      }
+    });
 
     Physics.settings = settings;
 
@@ -350,29 +304,23 @@ public class Server extends Application {
 
       @Override
       public void handle(long now) {
-        counter.getAndIncrement();
-        if (!running.get()) {
-          executor.shutdownNow();
-          System.exit(0);
-        }
-
-        //Allow player to join
-        if (playerLastCount < playerCount.get() && server.playerCount.get() < 5
-            && serverState == ServerState.WAITING_FOR_PLAYERS) {
-          playerLastCount++;
-          executor.execute(new ServerReceiver(server, serverSocket, connected));
-        }
-
-        //All players have joined
-        if (playerCount.get() == maxPlayers && serverState == ServerState.WAITING_FOR_PLAYERS) {
-          serverState = ServerState.WAITING_FOR_READYUP;
+        counter++;
+        if (deadline != 0 && System.nanoTime() >= deadline) {
+          if (serverState == ServerState.IN_GAME) {
+            serverState = ServerState.PODIUM;
+            changeMap(menuMap("score"), PODIUM_SECONDS);
+          } else if (serverState == ServerState.PODIUM) {
+            returnToLobby();
+          }
         }
 
         /** Check Conditions */
         checkConditions();
 
         /** Process Update */
-        updateSimulation();
+        if (serverState != ServerState.PODIUM) {
+          updateSimulation();
+        }
 
         scaleRendering(primaryStage);
 
@@ -383,8 +331,8 @@ public class Server extends Application {
         }
 
         /** Send update to all clients */
-        if (playerCount.get() > 0 && counter.get() >= serverUpdateRate) {
-          counter.set(0);
+        if (!connected.isEmpty() && counter >= serverUpdateRate) {
+          counter = 0;
           sendWorldState();
         }
       }
@@ -397,63 +345,104 @@ public class Server extends Application {
    * @param gameobjects List of objects to send
    */
   public void sendObjects(ConcurrentLinkedHashMap<UUID, GameObject> gameobjects) {
-    ByteArrayOutputStream byteArrayOutputStream = null;
-    try {
-      int i = 0;
-      ArrayList list = new ArrayList();
-      for (java.util.Map.Entry<UUID, GameObject> entry : gameobjects.entrySet()) {
-        list.add(entry.getValue());
-          byteArrayOutputStream = new ByteArrayOutputStream();
-          ObjectOutputStream objectOutputStream = new ObjectOutputStream(byteArrayOutputStream);
-          objectOutputStream.writeObject(list);
-          objectOutputStream.flush();
-          sendToClients(byteArrayOutputStream.toByteArray(), true);
-          list.clear();
-      }
-      /**
-       byteArrayOutputStream = new ByteArrayOutputStream();
-       ObjectOutputStream objectOutputStream = new ObjectOutputStream(byteArrayOutputStream);
-       objectOutputStream.writeObject(list);
-       objectOutputStream.flush();
-       sendToClients(byteArrayOutputStream.toByteArray(), true);
-       list.clear();
-       **/
-
-    } catch (IOException e) {
-      LOGGER.error("Unable to send new objects to clients ");
-      e.printStackTrace();
-    } catch (Exception e) {
-      e.printStackTrace();
-    } finally {
-      try {
-        byteArrayOutputStream.close();
-      } catch (IOException e) {
-        LOGGER.error("Can't close Byte Array Output Stream on Server");
+    if (connected.isEmpty()) {
+      return;
+    }
+    for (GameObject object : gameobjects.values()) {
+      byte[] data = serializeObject(object);
+      if (data != null) {
+        sendToClients(data, true);
       }
     }
   }
 
-  //Rendering; mostly for Debugging
+  private byte[] serializeObject(GameObject object) {
+    if (object instanceof Limb || object instanceof Punch) {
+      return null;
+    }
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    try (ObjectOutputStream output = new ObjectOutputStream(bytes)) {
+      ArrayList<GameObject> objects = new ArrayList<>();
+      objects.add(object);
+      output.writeObject(objects);
+      output.flush();
+      return bytes.toByteArray();
+    } catch (IOException e) {
+      LOGGER.warn("Unable to send object " + object.getUUID(), e);
+      return null;
+    }
+  }
+
+  void resendObject(ServerReceiver peer, UUID id) {
+    GameObject object = levelHandler.getGameObjects().get(id);
+    if (connected.containsKey(peer) && object != null) {
+      byte[] data = serializeObject(object);
+      if (data != null) {
+        peer.send("OBJECT," + Base64.getEncoder().encodeToString(data));
+      }
+    }
+  }
 
   /**
    * Adds a player to the server and renders them
    *
    * @param joinPacket Packet of data responsible for join details
-   * @param address IP address of the player
+   * @param peer connection for the player
    * @return The player object
    */
-  public Player addPlayer(PacketJoin joinPacket, InetAddress address) {
+  public Player addPlayer(PacketJoin joinPacket, ServerReceiver peer) {
+    if (connected.size() >= maxPlayers || serverState != ServerState.WAITING_FOR_PLAYERS
+        || levelHandler.getPlayers().containsKey(joinPacket.getClientID())) {
+      return null;
+    }
+    peer.send("JOINED");
+    peer.send(mapPacket(levelHandler.getMap(), 0).getString());
     Player player = new Player(joinPacket.getX(), joinPacket.getY(), joinPacket.getClientID());
     player.initialise(gameRoot, settings, joinPacket.getLegLeftUUID(), joinPacket.getLegRightUUID(),
         joinPacket.getBodyUUID(), joinPacket.getHeadUUID(), joinPacket.getArmLeftUUID(),
         joinPacket.getArmRightUUID(), joinPacket.getHandLeftUUID(), joinPacket.getHandRightUUID());
+    player.setUsername(joinPacket.getUsername());
     levelHandler.addPlayer(player, joinPacket.getPlayerSkin());
-    player.updateSkinRender(joinPacket.getPlayerSkin());
-    playerCount.getAndIncrement();
-    connected.add(address);
-    server.add(player);
-    server.sendObjects(levelHandler.getGameObjects());
+    connected.put(peer, player);
+    inputQueue.put(player, new ArrayBlockingQueue<>(120));
+    levelHandler.getGameObjects().keySet().forEach(id -> resendObject(peer, id));
+    if (connected.size() == maxPlayers) {
+      serverState = ServerState.WAITING_FOR_READYUP;
+    }
     return player;
+  }
+
+  void removePlayer(ServerReceiver peer) {
+    Player player = connected.remove(peer);
+    if (player != null) {
+      inputQueue.remove(player);
+      sendToClients(("PLAYER_LEFT," + player.getUUID()).getBytes(StandardCharsets.UTF_8), false);
+      levelHandler.removePlayer(player);
+      if (serverState != ServerState.PODIUM) {
+        returnToLobby();
+      }
+    }
+  }
+
+  @Override
+  public void stop() throws IOException {
+    serverSocket.close();
+    socket.close();
+    connected.keySet().forEach(ServerReceiver::close);
+    executor.shutdownNow();
+  }
+
+  private String lanAddresses() {
+    try {
+      return NetworkInterface.networkInterfaces()
+          .filter(network -> !network.isVirtual())
+          .flatMap(NetworkInterface::inetAddresses)
+          .filter(address -> address instanceof Inet4Address && !address.isLoopbackAddress())
+          .map(InetAddress::getHostAddress)
+          .collect(java.util.stream.Collectors.joining(", "));
+    } catch (IOException e) {
+      return "";
+    }
   }
 
   /**
@@ -480,7 +469,8 @@ public class Server extends Application {
     root.getChildren().add(overlayRoot);
     settings.setOverlay(overlayRoot);
 
-    primaryStage.setTitle(gameTitle);
+    String addresses = lanAddresses();
+    primaryStage.setTitle(gameTitle + " — LAN: " + (addresses.isEmpty() ? "no host IP found" : addresses));
     primaryStage.getIcons().add(new Image("images/logo.png"));
 
     scene = new Scene(root, settings.getWindowWidth(), settings.getWindowHeight());

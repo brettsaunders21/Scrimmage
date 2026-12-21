@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.UUID;
 import shared.gameObjects.GameObject;
@@ -44,7 +45,7 @@ public class ClientNetworkManager {
       //Find the two authoritative positions surrounding the rendering timestamp
       ArrayList<TimePosition> buffer = gameObject.getPositionBuffer();
 
-      if (gameObject.getUUID() != Client.levelHandler.getClientPlayer().getUUID() && buffer != null
+      if (!gameObject.getUUID().equals(Client.levelHandler.getClientPlayer().getUUID()) && buffer != null
           && buffer.size() > 0) {
 
         //Drop older positions
@@ -80,7 +81,7 @@ public class ClientNetworkManager {
     // Server Reconciliation. Re-apply all the inputs not yet processed by
     // the server.
     while (j < Client.pendingInputs.size()) {
-      if (Client.inputSequenceNumber - 1 <= lastProcessedInput) {
+      if (Client.pendingInputs.get(j).getInputSequenceNumber() <= lastProcessedInput) {
         // Already processed. Its effect is already taken into account into the world update
         // we just got so drop it
         Client.pendingInputs.remove(j);
@@ -105,25 +106,65 @@ public class ClientNetworkManager {
    * Set state of game objects Tell server about any unseen game objects to resend
    */
   public static void processServerPackets() {
-    while (Client.connectionHandler.received.size() != 0) {
+    ConnectionHandler connection = Client.connectionHandler;
+    String message;
+    while ((message = connection.control.poll()) != null) {
+      if (message.startsWith("OBJECT,")) {
+        createGameObjects(Base64.getDecoder().decode(message.substring(7)));
+        Client.levelHandler.processToCreate();
+      } else if (message.startsWith("SCORE,")) {
+        String[] fields = message.split(",");
+        Player player = Client.levelHandler.getPlayers().get(UUID.fromString(fields[1]));
+        if (player != null) {
+          player.setScore(Integer.parseInt(fields[2]));
+        }
+      } else if (message.startsWith("PLAYER_LEFT,")) {
+        UUID id = UUID.fromString(message.substring(12));
+        Player player = Client.levelHandler.getPlayers().get(id);
+        if (player != null) {
+          Client.levelHandler.removePlayer(player);
+        }
+      } else {
+        processPacket(connection, message);
+      }
+    }
+    String state = connection.latestState.getAndSet(null);
+    if (state != null) {
+      int separator = state.indexOf(',');
+      if (separator > 0 && state.substring(0, separator).equals(
+          Integer.toString(connection.mapGeneration)) && state.startsWith("7,", separator + 1)) {
+        processPacket(connection, state.substring(separator + 1));
+      }
+    }
+    Client.timeRemaining = (int) Math.max(0,
+        (connection.matchDeadline - System.nanoTime() + 999_999_999L) / 1_000_000_000L);
+  }
+
+  private static void processPacket(ConnectionHandler connection, String message) {
       try {
-        String message = (String) Client.connectionHandler.received.take();
-        int messageID = Integer.parseInt(message.substring(0, 1));
+        int messageID = Integer.parseInt(message.substring(0, message.indexOf(',')));
         switch (messageID) {
           case 8:
             PacketDelete delete = new PacketDelete(message);
             GameObject deleteObject = Client.levelHandler.getGameObjects()
                 .get(delete.getGameobject());
-            if (deleteObject == null) {
-              System.out.println("Can't delete " + delete.getGameobject());
-            } else {
+            if (deleteObject != null) {
               Client.levelHandler.removeGameObject(deleteObject);
             }
             break;
           case 3:
             PacketMap map = new PacketMap(message);
+            connection.mapGeneration = map.getGeneration();
+            connection.matchDeadline = map.getSeconds() == 0 ? 0
+                : System.nanoTime() + map.getSeconds() * 1_000_000_000L;
+            Client.pendingInputs.clear();
+            Client.levelHandler.getGameObjects().values().forEach(object -> {
+              if (object.getPositionBuffer() != null) {
+                object.getPositionBuffer().clear();
+              }
+            });
             Client.levelHandler.changeMap(
-                new Map("menus/multi.map", Path.convert(map.getMap())),
+                new Map(map.getMap(), Path.convert(map.getMap())),
                 false, false);
             break;
 
@@ -138,15 +179,21 @@ public class ClientNetworkManager {
                   PacketReSend reSend = new PacketReSend(key);
                   Client.connectionHandler.send(reSend.getString());
                 } else {
-                  if (!entity_interpolation || gameObject.getUUID() == Client.levelHandler
-                      .getClientPlayer().getUUID()) {
+                  if (!entity_interpolation || gameObject.getUUID().equals(Client.levelHandler
+                      .getClientPlayer().getUUID())) {
                     gameObject.setState(value, setStateSnap);
                   } else {
                     Timestamp now = new Timestamp(System.currentTimeMillis());
                     String[] unpackedData = value.split(";");
                     Vector2 statePos = new Vector2(Double.parseDouble(unpackedData[2]),
                         Double.parseDouble(unpackedData[3]));
-                    gameObject.getPositionBuffer().add(new TimePosition(now, statePos));
+                    ArrayList<TimePosition> buffer = gameObject.getPositionBuffer();
+                    if (buffer != null) {
+                      if (buffer.size() == 8) {
+                        buffer.remove(0);
+                      }
+                      buffer.add(new TimePosition(now, statePos));
+                    }
                   }
                 }
               }
@@ -169,12 +216,8 @@ public class ClientNetworkManager {
             }
           default:
         }
-      } catch (InterruptedException e) {
-        e.printStackTrace();
-      } catch (NumberFormatException e) {
-
+      } catch (IllegalArgumentException | IndexOutOfBoundsException ignored) {
       }
-    }
   }
 
 

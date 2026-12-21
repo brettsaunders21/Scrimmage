@@ -9,12 +9,10 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.UUID;
 import javafx.animation.PauseTransition;
-import javafx.application.Platform;
 import javafx.scene.Group;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Text;
 import javafx.util.Duration;
-import server.Server;
 import server.ai.Bot;
 import shared.gameObjects.GameObject;
 import shared.gameObjects.Utils.ObjectType;
@@ -102,8 +100,11 @@ public class Podium1 extends GameObject {
     settings.getLevelHandler().getBotPlayerList().forEach((key, gameObject) -> gameObject = null);
     settings.getLevelHandler().getBotPlayerList().clear();
 
-     Comparator<Player> compareScore = Comparator.comparing(Player::getScore);
-    Collections.sort(players, compareScore.reversed());
+    Comparator<Player> compareScore = Comparator.comparingInt(Player::getScore).reversed();
+    if (settings.getLevelHandler().isServer() || Client.multiplayer) {
+      compareScore = compareScore.thenComparing(Player::getUUID);
+    }
+    Collections.sort(players, compareScore);
     //1st
     if (players.size() > 0) {
       Vector2 pos0 = this.getTransform().getPos().add(new Vector2(80, -300));
@@ -117,7 +118,7 @@ public class Podium1 extends GameObject {
       if(settings.getLevelHandler().isServer()) {
         settings.getLevelHandler().getServer().sendToClients(new PacketAward(AwardID.MONEY, FIRST_MONEY, players.get(0)).getData(), false);
       } else {
-        if(players.get(0).equals(settings.getLevelHandler().getClientPlayer())) settings.getData().addMoney(FIRST_MONEY);
+        if(!Client.multiplayer && players.get(0).equals(settings.getLevelHandler().getClientPlayer())) settings.getData().addMoney(FIRST_MONEY);
       }
     }
     //2nd
@@ -134,7 +135,7 @@ public class Podium1 extends GameObject {
       if(settings.getLevelHandler().isServer()) {
         settings.getLevelHandler().getServer().sendToClients(new PacketAward(AwardID.MONEY, SECOND_MONEY, players.get(1)).getData(), false);
       } else {
-        if(players.get(1).equals(settings.getLevelHandler().getClientPlayer())) settings.getData().addMoney(SECOND_MONEY);
+        if(!Client.multiplayer && players.get(1).equals(settings.getLevelHandler().getClientPlayer())) settings.getData().addMoney(SECOND_MONEY);
       }
      }
     //3rd
@@ -151,7 +152,7 @@ public class Podium1 extends GameObject {
       if(settings.getLevelHandler().isServer()) {
         settings.getLevelHandler().getServer().sendToClients(new PacketAward(AwardID.MONEY, THIRD_MONEY, players.get(2)).getData(), false);
       } else {
-        if(players.get(2).equals(settings.getLevelHandler().getClientPlayer())) settings.getData().addMoney(THIRD_MONEY);
+        if(!Client.multiplayer && players.get(2).equals(settings.getLevelHandler().getClientPlayer())) settings.getData().addMoney(THIRD_MONEY);
       }
      }
     //4th
@@ -168,12 +169,16 @@ public class Podium1 extends GameObject {
       if(settings.getLevelHandler().isServer()) {
         settings.getLevelHandler().getServer().sendToClients(new PacketAward(AwardID.MONEY, FOURTH_MONEY, players.get(3)).getData(), false);
       } else {
-        if(players.get(3).equals(settings.getLevelHandler().getClientPlayer())) settings.getData().addMoney(FOURTH_MONEY);
+        if(!Client.multiplayer && players.get(3).equals(settings.getLevelHandler().getClientPlayer())) settings.getData().addMoney(FOURTH_MONEY);
       }
      }
 
     if (!settings.getLevelHandler().isServer()) {
       settings.getOverlay().getChildren().clear();
+    }
+
+    if (settings.getLevelHandler().isServer() || Client.multiplayer) {
+      return;
     }
 
     //Go back
@@ -186,12 +191,7 @@ public class Podium1 extends GameObject {
       players.remove(settings.getLevelHandler().getClientPlayer());
       players.forEach(Player::removeRender);
       players.clear();
-      if (settings.getLevelHandler().isServer()) {
-        settings.getLevelHandler().changeMap(
-            new Map("menus/main_menu.map", Path.convert("src/main/resources/menus/lobby.map")),
-            true, true);
-        Server.killServer();
-      } else if (!Client.multiplayer) {
+      if (!Client.multiplayer) {
         settings.getLevelHandler().changeMap(
             new Map("menus/main_menu.map", Path.convert("src/main/resources/menus/main_menu.map")),
             true, false);
@@ -203,14 +203,12 @@ public class Podium1 extends GameObject {
   @Override
   public void removeRender() {
     super.removeRender();
-    Platform.runLater(
-        () -> {
-          root.getChildren().remove(score0);
-          root.getChildren().remove(score1);
-          root.getChildren().remove(score2);
-          root.getChildren().remove(score3);
-        }
-    );
+    if (root != null) {
+      root.getChildren().remove(score0);
+      root.getChildren().remove(score1);
+      root.getChildren().remove(score2);
+      root.getChildren().remove(score3);
+    }
   }
 
   public void OnCollisionEnter(Collision c) {

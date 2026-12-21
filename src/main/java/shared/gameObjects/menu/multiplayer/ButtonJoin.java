@@ -9,8 +9,6 @@ import javafx.scene.control.TextField;
 import javafx.scene.input.MouseEvent;
 import shared.gameObjects.Utils.ObjectType;
 import shared.gameObjects.menu.ButtonObject;
-import shared.handlers.levelHandler.Map;
-import shared.util.Path;
 
 /**
  * Button to take the client to the join menu
@@ -54,19 +52,18 @@ public class ButtonJoin extends ButtonObject {
    */
   public void doOnClick(MouseEvent e) {
     super.doOnClick(e);
-    Client.connectionHandler = new ConnectionHandler(addressInput.getText());
-    Client.connectionHandler.setDaemon(true);
-    Client.connectionHandler.start();
+    if (Client.connectionHandler == null) {
+      Client.connectionHandler = new ConnectionHandler(addressInput.getText());
+      Client.connectionHandler.start();
+    }
     button.disarm();
-    root.getChildren().remove(addressInput);
-    settings.getLevelHandler().changeMap(
-        new Map("LOBBY", Path.convert("src/main/resources/menus/lobby.map")),
-        false, false);
   }
 
   @Override
   public void removeRender() {
     super.removeRender();
-    root.getChildren().remove(addressInput);
+    if (root != null) {
+      root.getChildren().remove(addressInput);
+    }
   }
 }

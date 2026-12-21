@@ -62,14 +62,14 @@ Singleplayer draws at random from the ten maps in [the arena playlist](../src/ma
 
 ## Try multiplayer on a trusted LAN
 
-Multiplayer is the original experimental mode. Once two players have joined, fight in the lobby until one remains to start the timed match. Use Singleplayer if you just want to play.
+Multiplayer is for two players. Once both have joined, fight in the lobby until one remains to start the timed match. After the podium, both players return to the lobby for another match. Escape → **Quit** leaves the session; you can join again without restarting the server.
 
 1. On the host MacBook or other desktop, open the bundled **ScrimmageServer** launcher and keep the **SERVER** window open. On Mac it's inside `Scrimmage.app/Contents/MacOS/`; on Windows it's next to `Scrimmage.exe`; on Linux it's in `Scrimmage/bin/`. If running from source, use this from the repository root:
    ```sh
    mvn -Djavafx.mainClass=server.Server javafx:run
    ```
-2. On each player's device, open the game as usual. Choose **Multiplayer**, type the host's LAN IP address in the field, then click **Join**. The host can run a client too; use a separate device for the other client, since clients bind the same local port.
-3. If a local firewall prompts, allow TCP **4445** inbound on the host and UDP **4446** inbound on each client on that trusted network.
+2. On each player's device, open the same version of the game. Choose **Multiplayer**, type the LAN IP shown in the **SERVER** window title, then click **Join**. Use one client per device, since each client binds the same local port. An extra player gets a lobby-full message.
+3. Allow TCP **4445** inbound on the host and UDP **4446** inbound on each client on that trusted network. On macOS, allow access if a **Local Network** permission or firewall prompt appears. If you previously declined, check **System Settings → Privacy & Security → Local Network** and **System Settings → Network → Firewall → Options**. If joining times out or is refused, check the displayed address, that ScrimmageServer is open, and the firewall settings.
 
 Keep it on a private, trusted LAN. Don't port-forward it or put it on a public server. It's a desktop server with a window, not a web service or a headless container. See [Multiplayer architecture](multiplayer.md) for the original lobby and network limitations.
 

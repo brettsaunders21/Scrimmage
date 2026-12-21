@@ -51,6 +51,7 @@ public class LevelHandler {
   private AudioHandler musicPlayer;
   private Settings settings;
   private boolean isServer;
+  private boolean changingMap;
   private Server server;
 
   /**
@@ -169,7 +170,9 @@ public class LevelHandler {
     gameObjects.keySet().removeAll(players.keySet());
     gameObjects.keySet().removeAll(bots.keySet());
     gameObjects.keySet().removeAll(limbs.keySet());
+    changingMap = true;
     gameObjects.forEach((key, gameObject) -> removeGameObject(gameObject));
+    changingMap = false;
     gameObjects.clear();
 
     // Create new game objects for map
@@ -281,17 +284,22 @@ public class LevelHandler {
 
   public void addGameObjects(ConcurrentLinkedHashMap<UUID, GameObject> gameObjectsT) {
     gameObjectsT.forEach(((uuid, gameObject) -> {
-      if (!(gameObjects.containsKey(uuid) && (gameObject instanceof Particle
-          || gameObject instanceof ParticleEmitter) && gameObject.getUUID() != clientPlayer
-          .getUUID())) {
+      if (!gameObjects.containsKey(uuid)) {
         createObject(gameObject);
         if (gameObject instanceof Player) {
-          gameObject.getChildren().forEach(child -> createObject(child));
-          createObject(((Player) gameObject).getHandLeft());
-          createObject(((Player) gameObject).getHandRight());
+          Player player = (Player) gameObject;
+          players.put(uuid, player);
+          player.getChildren().forEach(child -> createPlayerLimb((Limb) child));
+          createPlayerLimb(player.getHandLeft());
+          createPlayerLimb(player.getHandRight());
         }
       }
     }));
+  }
+
+  private void createPlayerLimb(Limb limb) {
+    createObject(limb);
+    limbs.put(limb.getUUID(), limb);
   }
 
   /**
@@ -312,7 +320,7 @@ public class LevelHandler {
   public void removeGameObject(GameObject g) {
     gameObjects.values().remove(g);
     g.destroy();
-    if (isServer) {
+    if (isServer && !changingMap) {
       PacketDelete delete = new PacketDelete(g.getUUID());
       server.sendToClients(delete.getData(), false);
     }
@@ -392,9 +400,31 @@ public class LevelHandler {
     return players;
   }
 
+  public void removeRemotePlayers() {
+    new ArrayList<>(players.values()).stream()
+        .filter(player -> player != clientPlayer)
+        .forEach(this::removePlayer);
+  }
+
+  public void removePlayer(Player player) {
+    players.remove(player.getUUID());
+    player.throwHolding();
+    removePlayerObject(player);
+  }
+
+  private void removePlayerObject(GameObject object) {
+    object.getChildren().forEach(this::removePlayerObject);
+    limbs.remove(object.getUUID());
+    removeGameObject(object);
+  }
+
   public void addPlayer(Player newPlayer, int[] skin) {
     players.put(newPlayer.getUUID(), newPlayer);
-    createObject(newPlayer);
+    if (isServer) {
+      gameObjects.put(newPlayer.getUUID(), newPlayer);
+    } else {
+      createObject(newPlayer);
+    }
     newPlayer.updateSkinRender(skin);
     if (isServer) {
       ConcurrentLinkedHashMap<UUID, GameObject> temp = new ConcurrentLinkedHashMap.Builder<UUID, GameObject>()
