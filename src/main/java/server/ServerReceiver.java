@@ -3,121 +3,101 @@ package server;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.net.ServerSocket;
+import java.io.PrintWriter;
 import java.net.Socket;
-import java.util.List;
-import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import javafx.application.Platform;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-import server.ai.Bot;
-import shared.gameObjects.GameObject;
 import shared.gameObjects.players.Player;
 import shared.packets.PacketInput;
 import shared.packets.PacketJoin;
 import shared.packets.PacketReSend;
-import shared.util.concurrentlinkedhashmap.ConcurrentLinkedHashMap;
 
-/**
- * Thread that reads Client sent data for the Server
- */
 public class ServerReceiver implements Runnable {
 
-  private static final Logger LOGGER = LogManager.getLogger(ServerReceiver.class.getName());
-  private Player player;
-  private Socket socket;
-  private Server server;
-  private ServerSocket serverSocket;
-  private List connected;
+  private final Server server;
+  private final Socket socket;
+  private final BlockingQueue<String> outgoing = new ArrayBlockingQueue<>(1024);
 
-  /**
-   * Constructor:
-   *
-   * @param server Current active server
-   * @param serverSocket Socket to listen from
-   * @param connected List of connected players
-   */
-  public ServerReceiver(Server server, ServerSocket serverSocket, List connected) {
+  public ServerReceiver(Server server, Socket socket) {
     this.server = server;
-    this.serverSocket = serverSocket;
-    this.connected = connected;
+    this.socket = socket;
+  }
+
+  Socket getSocket() {
+    return socket;
+  }
+
+  void send(String message) {
+    if (!outgoing.offer(message)) {
+      close();
+    }
+  }
+
+  void close() {
+    try {
+      socket.close();
+    } catch (IOException ignored) {
+    }
   }
 
   @Override
   public void run() {
-    boolean running = true;
-    while (running) {
-      String message = null;
-      BufferedReader input = null;
-      try {
-        socket = this.serverSocket.accept();
-        input = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-        /** Client Join */
-        message = input.readLine();
-      } catch (IOException e) {
-        e.printStackTrace();
+    Thread writer = null;
+    try (socket;
+         BufferedReader input = new BufferedReader(new InputStreamReader(
+             socket.getInputStream(), StandardCharsets.UTF_8));
+         PrintWriter output = new PrintWriter(socket.getOutputStream(), true,
+             StandardCharsets.UTF_8)) {
+      socket.setSoTimeout(5000);
+      String message = input.readLine();
+      if (message == null || !message.startsWith("0,")) {
+        return;
       }
-      LOGGER.debug("Recieved Join request" + message);
-      int packetID = Integer.parseInt(message.split(",")[0]);
-      if (packetID == 0) {
-        PacketJoin joinPacket = new PacketJoin(message);
-        Platform.runLater(
-            () -> {
-              player = server.addPlayer(joinPacket, socket.getInetAddress());
+      PacketJoin join = new PacketJoin(message);
+      FutureTask<Player> registration = new FutureTask<>(() -> server.addPlayer(join, this));
+      Platform.runLater(registration);
+      Player player = registration.get();
+      if (player == null) {
+        output.println("ERROR,Lobby full or match in progress.");
+        return;
+      }
+      socket.setSoTimeout(0);
+      writer = new Thread(() -> {
+        try {
+          while (!socket.isClosed()) {
+            output.println(outgoing.take());
+            if (output.checkError()) {
+              close();
             }
-        );
-        Thread.currentThread().setName("Server Receiver " + joinPacket.getUsername());
+          }
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }, "LAN server output");
+      writer.setDaemon(true);
+      writer.start();
 
-        /** Main Loop */
-        while (true) {
-          try {
-            message = input.readLine();
-            LOGGER.debug("GOT" + message);
-          } catch (IOException e) {
-            //Disconnect
-            server.levelHandler.getPlayers().remove(player);
-            server.levelHandler.getGameObjects().remove(player);
-            player.removeRender();
-            connected.remove(socket.getInetAddress());
-            //Replacement bot
-            Platform.runLater(
-                () -> {
-                  Bot botPlayer = new Bot(player.getX(), player.getY(), player.getUUID(),
-                      server.settings.getLevelHandler());
-                  botPlayer.initialise(server.settings.getGameRoot(), server.settings);
-                  server.settings.getLevelHandler().getPlayers()
-                      .put(botPlayer.getUUID(), botPlayer);
-                  server.settings.getLevelHandler().getBotPlayerList()
-                      .put(botPlayer.getUUID(), botPlayer);
-                  server.settings.getLevelHandler().getGameObjects()
-                      .put(botPlayer.getUUID(), botPlayer);
-                  botPlayer.startThread();
-                });
-            System.out.println("Removing player and Swap for bot");
-            running = false;
-            break;
-          }
-          packetID = Integer.parseInt(message.split(",")[0]);
-          switch (packetID) {
-            //Player Input
-            case 2:
-              PacketInput inputPacket = new PacketInput(message);
-              // Change to add to list
-              server.getQueue(player).add(inputPacket);
-              break;
-            case 9:
-              PacketReSend packetReSend = new PacketReSend(message);
-              GameObject gameObject = Server.getLevelHandler().getGameObjects()
-                  .get(packetReSend.getGameobject());
-              if (gameObject != null) {
-                ConcurrentLinkedHashMap<UUID, GameObject> temp = new ConcurrentLinkedHashMap.Builder<UUID, GameObject>()
-                    .maximumWeightedCapacity(1).build();
-                temp.put(gameObject.getUUID(), gameObject);
-                server.sendObjects(temp);
-              }
-          }
+      while ((message = input.readLine()) != null && !message.equals("LEAVE")) {
+        if (message.startsWith("2,")) {
+          server.queueInput(player, new PacketInput(message));
+        } else if (message.startsWith("9,")) {
+          PacketReSend request = new PacketReSend(message);
+          Platform.runLater(() -> server.resendObject(this, request.getGameobject()));
         }
       }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } catch (IOException | ExecutionException | IllegalArgumentException | IndexOutOfBoundsException ignored) {
+    } finally {
+      close();
+      if (writer != null) {
+        writer.interrupt();
+      }
+      Platform.runLater(() -> server.removePlayer(this));
     }
   }
 }

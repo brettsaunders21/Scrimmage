@@ -18,6 +18,11 @@ public class ButtonQuit extends ButtonObject {
   public void doOnClick(MouseEvent e) {
     super.doOnClick(e);
 
+    if (Client.connectionHandler != null) {
+      Client.connectionHandler.end();
+      return;
+    }
+
     //action
     // SINGLEPLAYER -> MAIN MENU
     // MULTIPLAYER -> MAIN MENU

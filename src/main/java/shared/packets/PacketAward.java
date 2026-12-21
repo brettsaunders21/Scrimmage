@@ -12,6 +12,7 @@ public class PacketAward extends Packet{
   private int awardID;
 
   public PacketAward(AwardID id, int value, Player player) {
+    this.packetID = PacketID.AWARD.getID();
     this.awardID = id.getID();
     this.awardValue = value;
     this.playerUUID = player.getUUID();

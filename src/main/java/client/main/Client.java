@@ -395,6 +395,13 @@ public class Client extends Application {
     multiplayer = false;
   }
 
+  @Override
+  public void stop() {
+    if (connectionHandler != null) {
+      connectionHandler.end();
+    }
+  }
+
   /**
     * Updates the solo match countdown.
    */

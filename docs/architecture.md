@@ -12,7 +12,8 @@ flowchart LR
     Bots["server.ai<br/>Bot decisions and pathfinding"]
     Editor["levelEditor<br/>Editors and map generation"]
     Assets["src/main/resources<br/>Maps, sprites, audio and UI"]
-    Client -. "LAN play only" .-> Server
+    Client -. "LAN: TCP 4445 join, input and leave" .-> Server
+    Server -. "LAN: TCP control and UDP 4446 world updates" .-> Client
     Client --> Shared
     Server --> Shared
     Client -->|"Solo opponents"| Bots
