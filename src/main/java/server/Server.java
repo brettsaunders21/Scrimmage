@@ -8,6 +8,7 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -22,7 +23,10 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javafx.animation.AnimationTimer;
 import javafx.application.Application;
@@ -43,6 +47,7 @@ import shared.gameObjects.weapons.Punch;
 import shared.gameObjects.weapons.Weapon;
 import shared.handlers.levelHandler.LevelHandler;
 import shared.handlers.levelHandler.Map;
+import shared.packets.NetworkProtocol;
 import shared.packets.PacketGameState;
 import shared.packets.PacketInput;
 import shared.packets.PacketJoin;
@@ -86,7 +91,7 @@ public class Server extends Application {
   private java.util.Map<UUID, String> combatState = new LinkedHashMap<>();
   private ConcurrentMap<Player, BlockingQueue<PacketInput>> inputQueue;
   private ServerSocket serverSocket = null;
-  private int serverPort = 4446;
+  private final ConcurrentMap<String, UdpSession> udpSessions = new ConcurrentHashMap<>();
   private ExecutorService executor;
   private DatagramSocket socket;
   //Rendering
@@ -174,15 +179,19 @@ public class Server extends Application {
     if (gameState.isUpdate()) {
       byte[] buffer = (mapGeneration + "," + stateSequence++ + "," + gameState.getString())
           .getBytes(StandardCharsets.UTF_8);
-      if (buffer.length > 65507) {
+      if (buffer.length > NetworkProtocol.MAX_DATAGRAM) {
         return;
       }
+      long now = System.nanoTime();
       for (ServerReceiver peer : connected.keySet()) {
-        InetAddress address = peer.getSocket().getInetAddress();
+        InetSocketAddress endpoint = peer.udpSession().endpoint(now);
+        if (endpoint == null) {
+          continue;
+        }
         try {
-          socket.send(new DatagramPacket(buffer, buffer.length, address, serverPort));
+          socket.send(new DatagramPacket(buffer, buffer.length, endpoint));
         } catch (IOException e) {
-          LOGGER.debug("Unable to send world state to " + address, e);
+          LOGGER.debug("Unable to send world state to " + endpoint, e);
         }
       }
     }
@@ -213,19 +222,24 @@ public class Server extends Application {
    * Initializes the Server
    */
   public void init() {
-    executor = Executors.newCachedThreadPool(task -> {
-      Thread thread = new Thread(task, "LAN server receiver");
-      thread.setDaemon(true);
-      return thread;
-    });
+    executor = new ThreadPoolExecutor(0, 16, 30, TimeUnit.SECONDS, new SynchronousQueue<>(),
+        task -> {
+          Thread thread = new Thread(task, "LAN server receiver");
+          thread.setDaemon(true);
+          return thread;
+        });
     settings = new Settings(levelHandler, gameRoot);
     settings.setLevelHandler(levelHandler);
     inputQueue = new ConcurrentHashMap<>();
+    int port = NetworkProtocol.port();
     try {
-      this.serverSocket = new ServerSocket(4445);
-      this.socket = new DatagramSocket();
+      this.socket = new DatagramSocket(port);
+      this.serverSocket = new ServerSocket(port);
     } catch (IOException e) {
-      throw new IllegalStateException("Could not open Scrimmage LAN server on TCP 4445", e);
+      if (socket != null) {
+        socket.close();
+      }
+      throw new IllegalStateException("Could not open Scrimmage server on TCP and UDP " + port, e);
     }
     serverState = ServerState.WAITING_FOR_PLAYERS;
   }
@@ -318,11 +332,17 @@ public class Server extends Application {
     levelHandler = new LevelHandler(settings, backgroundRoot, gameRoot, this);
     settings.setLevelHandler(levelHandler);
     settings.setGameRoot(gameRoot);
+    executor.execute(this::receiveUdpHellos);
     executor.execute(() -> {
       while (!serverSocket.isClosed()) {
         try {
           Socket peer = serverSocket.accept();
-          executor.execute(new ServerReceiver(this, peer));
+          ServerReceiver receiver = new ServerReceiver(this, peer);
+          try {
+            executor.execute(receiver);
+          } catch (RejectedExecutionException e) {
+            receiver.close();
+          }
         } catch (IOException e) {
           if (!serverSocket.isClosed()) {
             LOGGER.warn("Unable to accept LAN connection", e);
@@ -371,6 +391,32 @@ public class Server extends Application {
         }
       }
     }.start();
+  }
+
+  private void receiveUdpHellos() {
+    byte[] buffer = new byte[NetworkProtocol.UDP_HELLO_LENGTH + 1];
+    while (!socket.isClosed()) {
+      DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+      try {
+        socket.receive(packet);
+        if (packet.getLength() != NetworkProtocol.UDP_HELLO_LENGTH) {
+          continue;
+        }
+        String hello = new String(buffer, 0, packet.getLength(), StandardCharsets.US_ASCII);
+        if (!hello.startsWith(NetworkProtocol.UDP_PREFIX)) {
+          continue;
+        }
+        UdpSession session = udpSessions.get(hello.substring(NetworkProtocol.UDP_PREFIX.length()));
+        if (session != null && session.refresh((InetSocketAddress) packet.getSocketAddress(),
+            System.nanoTime())) {
+          socket.send(packet);
+        }
+      } catch (IOException e) {
+        if (!socket.isClosed()) {
+          LOGGER.debug("Unable to receive UDP hello", e);
+        }
+      }
+    }
   }
 
   /**
@@ -429,17 +475,20 @@ public class Server extends Application {
    */
   public Player addPlayer(PacketJoin joinPacket, ServerReceiver peer) {
     if (connected.size() >= maxPlayers || serverState != ServerState.WAITING_FOR_PLAYERS
-        || levelHandler.getPlayers().containsKey(joinPacket.getClientID())) {
+        || ServerReceiver.objectIds(joinPacket).stream()
+            .anyMatch(levelHandler.getGameObjects()::containsKey)) {
       return null;
     }
-    peer.send("JOINED");
-    peer.send(mapPacket(levelHandler.getMap(), 0).getString());
     Player player = new Player(joinPacket.getX(), joinPacket.getY(), joinPacket.getClientID());
     player.initialise(gameRoot, settings, joinPacket.getLegLeftUUID(), joinPacket.getLegRightUUID(),
         joinPacket.getBodyUUID(), joinPacket.getHeadUUID(), joinPacket.getArmLeftUUID(),
         joinPacket.getArmRightUUID(), joinPacket.getHandLeftUUID(), joinPacket.getHandRightUUID());
     player.setUsername(joinPacket.getUsername());
     levelHandler.addPlayer(player, joinPacket.getPlayerSkin());
+    UdpSession session = peer.udpSession();
+    udpSessions.put(session.token(), session);
+    peer.send("JOINED," + session.token());
+    peer.send(mapPacket(levelHandler.getMap(), 0).getString());
     connected.put(peer, player);
     inputQueue.put(player, new ArrayBlockingQueue<>(120));
     levelHandler.getPlayers().keySet().forEach(id -> resendObject(peer, id));
@@ -456,6 +505,7 @@ public class Server extends Application {
   }
 
   void removePlayer(ServerReceiver peer) {
+    udpSessions.remove(peer.udpSession().token());
     Player player = connected.remove(peer);
     if (player != null) {
       inputQueue.remove(player);

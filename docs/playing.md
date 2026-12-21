@@ -68,10 +68,18 @@ Multiplayer is for two players. Once both have joined, fight in the lobby until 
    ```sh
    mvn -Djavafx.mainClass=server.Server javafx:run
    ```
-2. On each player's device, open the same version of the game. Choose **Multiplayer**, type the LAN IP shown in the **SERVER** window title, then click **Join**. Use one client per device, since each client binds the same local port. An extra player gets a lobby-full message.
-3. Allow TCP **4445** inbound on the host and UDP **4446** inbound on each client on that trusted network. On macOS, allow access if a **Local Network** permission or firewall prompt appears. If you previously declined, check **System Settings → Privacy & Security → Local Network** and **System Settings → Network → Firewall → Options**. If joining times out or is refused, check the displayed address, that ScrimmageServer is open, and the firewall settings.
+2. Open the same version of the game for each player. Choose **Multiplayer**, type the LAN IP shown in the **SERVER** window title, then click **Join**. Two clients can run on the same device. An extra player gets a lobby-full message.
+3. Allow inbound **TCP and UDP 4445** on the host. Players don't need to open or forward any ports; world updates come back through the UDP socket the client opened. On macOS, allow access if a **Local Network** permission or firewall prompt appears. If you previously declined, check **System Settings → Privacy & Security → Local Network** and **System Settings → Network → Firewall → Options**. If joining times out or is refused, check the address, that ScrimmageServer is open, and the firewall settings. If you can join but world updates don't arrive, check UDP 4445 on the host.
 
-Keep it on a private, trusted LAN. Don't port-forward it or put it on a public server. It's a desktop server with a window, not a web service or a headless container. See [Multiplayer architecture](multiplayer.md) for the original lobby and network limitations.
+ScrimmageServer is still a desktop app with a window, not a web service or a headless container. See [Multiplayer architecture](multiplayer.md) for the lobby and protocol details.
+
+## Play over the internet
+
+**Recommended: use a private Tailscale network.** Install Tailscale on the host and player devices, and give the players access to the host. Start ScrimmageServer and have players join the host's **Tailscale IP** instead of the LAN address in its window. Allow TCP and UDP 4445 from the private network in the host firewall. No router forwarding is needed. Join only servers you trust.
+
+**Direct connections** require forwarding both **TCP and UDP 4445** on the host's router to the host's LAN IP, and allowing the same ports in the host firewall. Remote players would join the router's public IP (shown on its Internet or WAN page). Players don't forward anything on their own routers. If the ISP uses carrier-grade NAT, the host may not have a reachable public IPv4 address; use Tailscale instead. **Don't open those ports to the unrestricted internet:** the game protocol isn't encrypted or authenticated and clients still load serialized objects from the host. Use the private network, or restrict any direct forwarding/firewall access to the trusted players' addresses.
+
+Both sides must use the outbound-only protocol; older builds expecting UDP 4446 won't work. To use another port, set the same Java property `scrimmage.port` on the server and clients (for example `JAVA_TOOL_OPTIONS=-Dscrimmage.port=4545`) and use it for both TCP and UDP.
 
 ## Troubleshooting
 

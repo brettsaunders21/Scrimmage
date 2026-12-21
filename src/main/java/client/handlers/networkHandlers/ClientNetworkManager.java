@@ -114,39 +114,9 @@ public class ClientNetworkManager {
     ConnectionHandler connection = Client.connectionHandler;
     String message;
     while ((message = connection.control.poll()) != null) {
-      if (message.startsWith("OBJECT,")) {
-        createGameObjects(Base64.getDecoder().decode(message.substring(7)));
-        Client.levelHandler.processToCreate();
-      } else if (message.startsWith("SCORE,")) {
-        String[] fields = message.split(",");
-        Player player = Client.levelHandler.getPlayers().get(UUID.fromString(fields[1]));
-        if (player != null) {
-          player.setScore(Integer.parseInt(fields[2]));
-        }
-      } else if (message.startsWith("PLAYER_LEFT,")) {
-        UUID id = UUID.fromString(message.substring(12));
-        Player player = Client.levelHandler.getPlayers().get(id);
-        if (player != null) {
-          Client.levelHandler.removePlayer(player);
-        }
-      } else if (message.startsWith("COMBAT_PLAYER,")) {
-        String[] fields = message.split(",");
-        Player player = Client.levelHandler.getPlayers().get(UUID.fromString(fields[1]));
-        if (player != null) {
-          player.applyCombatState(Integer.parseInt(fields[2]), Boolean.parseBoolean(fields[3]),
-              Integer.parseInt(fields[4]), Boolean.parseBoolean(fields[5]),
-              Double.parseDouble(fields[6]), Double.parseDouble(fields[7]));
-        }
-      } else if (message.startsWith("COMBAT_WEAPON,")) {
-        String[] fields = message.split(",");
-        GameObject object = Client.levelHandler.getGameObjects().get(UUID.fromString(fields[1]));
-        if (object instanceof Weapon weapon) {
-          Player owner = fields[2].isEmpty() ? null
-              : Client.levelHandler.getPlayers().get(UUID.fromString(fields[2]));
-          weapon.applyCombatState(owner, Integer.parseInt(fields[3]));
-        }
-      } else {
-        processPacket(connection, message);
+      try {
+        processControlPacket(connection, message);
+      } catch (IllegalArgumentException | IndexOutOfBoundsException | ClassCastException ignored) {
       }
     }
     String state = connection.latestState.getAndSet(null);
@@ -166,6 +136,43 @@ public class ClientNetworkManager {
     }
     Client.timeRemaining = (int) Math.max(0,
         (connection.matchDeadline - System.nanoTime() + 999_999_999L) / 1_000_000_000L);
+  }
+
+  private static void processControlPacket(ConnectionHandler connection, String message) {
+    if (message.startsWith("OBJECT,")) {
+      createGameObjects(Base64.getDecoder().decode(message.substring(7)));
+      Client.levelHandler.processToCreate();
+    } else if (message.startsWith("SCORE,")) {
+      String[] fields = message.split(",");
+      Player player = Client.levelHandler.getPlayers().get(UUID.fromString(fields[1]));
+      if (player != null) {
+        player.setScore(Integer.parseInt(fields[2]));
+      }
+    } else if (message.startsWith("PLAYER_LEFT,")) {
+      UUID id = UUID.fromString(message.substring(12));
+      Player player = Client.levelHandler.getPlayers().get(id);
+      if (player != null) {
+        Client.levelHandler.removePlayer(player);
+      }
+    } else if (message.startsWith("COMBAT_PLAYER,")) {
+      String[] fields = message.split(",");
+      Player player = Client.levelHandler.getPlayers().get(UUID.fromString(fields[1]));
+      if (player != null) {
+        player.applyCombatState(Integer.parseInt(fields[2]), Boolean.parseBoolean(fields[3]),
+            Integer.parseInt(fields[4]), Boolean.parseBoolean(fields[5]),
+            Double.parseDouble(fields[6]), Double.parseDouble(fields[7]));
+      }
+    } else if (message.startsWith("COMBAT_WEAPON,")) {
+      String[] fields = message.split(",");
+      GameObject object = Client.levelHandler.getGameObjects().get(UUID.fromString(fields[1]));
+      if (object instanceof Weapon weapon) {
+        Player owner = fields[2].isEmpty() ? null
+            : Client.levelHandler.getPlayers().get(UUID.fromString(fields[2]));
+        weapon.applyCombatState(owner, Integer.parseInt(fields[3]));
+      }
+    } else {
+      processPacket(connection, message);
+    }
   }
 
   private static void processPacket(ConnectionHandler connection, String message) {

@@ -5,29 +5,31 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
-import java.net.BindException;
 import java.net.ConnectException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
+import java.net.PortUnreachableException;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javafx.application.Platform;
 import javafx.scene.control.Alert;
 import shared.gameObjects.players.Player;
 import shared.handlers.levelHandler.Map;
+import shared.packets.NetworkProtocol;
 import shared.packets.PacketJoin;
 import shared.util.Path;
 
 public class ConnectionHandler extends Thread {
 
-  final BlockingQueue<String> control = new LinkedBlockingQueue<>();
+  final BlockingQueue<String> control = new ArrayBlockingQueue<>(1024);
   final AtomicReference<String> latestState = new AtomicReference<>();
   private final BlockingQueue<String> outgoing = new ArrayBlockingQueue<>(120);
   private final String address;
@@ -35,6 +37,8 @@ public class ConnectionHandler extends Thread {
   private final Socket socket = new Socket();
   private volatile DatagramSocket udpSocket;
   private volatile boolean leaving;
+  private volatile long lastUdpReply;
+  private volatile boolean udpTimedOut;
   int mapGeneration = -1;
   long stateSequence = -1;
   long matchDeadline;
@@ -55,31 +59,39 @@ public class ConnectionHandler extends Thread {
   public void run() {
     String failure = "Connection to the LAN server was lost.";
     Thread writer = null;
+    int port = 4445;
     try (socket) {
+      port = NetworkProtocol.port();
       if (address.isEmpty()) {
         throw new UnknownHostException();
       }
-      socket.connect(new InetSocketAddress(address, 4445), 5000);
-      socket.setSoTimeout(5000);
+      socket.connect(new InetSocketAddress(address, port), NetworkProtocol.JOIN_TIMEOUT_MS);
+      socket.setSoTimeout(NetworkProtocol.JOIN_TIMEOUT_MS);
       BufferedReader input = new BufferedReader(new InputStreamReader(
           socket.getInputStream(), StandardCharsets.UTF_8));
       PrintWriter output = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
       output.println(join);
-      String message = input.readLine();
+      String message = NetworkProtocol.readLine(input, NetworkProtocol.MAX_CLIENT_LINE,
+          NetworkProtocol.JOIN_TIMEOUT_MS);
       if (message != null && message.startsWith("ERROR,")) {
         failure = message.substring("ERROR,".length());
         return;
       }
-      if (!"JOINED".equals(message)) {
+      if (message == null || !message.startsWith("JOINED,")
+          || message.length() != "JOINED,".length() + 36) {
         failure = "This server did not accept the join. Check that both games are the same version.";
         return;
       }
-      socket.setSoTimeout(0);
-      udpSocket = new DatagramSocket(4446);
-      Thread receiver = new Thread(this::receiveState, "LAN client UDP");
+      String hello = NetworkProtocol.UDP_PREFIX + UUID.fromString(message.substring(7));
+      socket.setSoTimeout(NetworkProtocol.IDLE_TIMEOUT_MS);
+      DatagramSocket udp = new DatagramSocket();
+      udpSocket = udp;
+      udp.connect(socket.getInetAddress(), port);
+      lastUdpReply = System.nanoTime();
+      Thread receiver = new Thread(() -> receiveState(udp, hello), "LAN client UDP");
       receiver.setDaemon(true);
       receiver.start();
-      writer = new Thread(() -> writeMessages(output), "LAN client output");
+      writer = new Thread(() -> writeMessages(output, udp, hello), "LAN client output");
       writer.setDaemon(true);
       writer.start();
       Platform.runLater(() -> {
@@ -88,17 +100,20 @@ public class ConnectionHandler extends Thread {
           Client.settings.setMultiplayer(true);
         }
       });
-      while ((message = input.readLine()) != null) {
-        control.add(message);
+      while ((message = NetworkProtocol.readLine(input, NetworkProtocol.MAX_SERVER_LINE,
+          NetworkProtocol.IDLE_TIMEOUT_MS)) != null) {
+        if (!message.equals("PONG") && !control.offer(message)) {
+          break;
+        }
       }
     } catch (SocketTimeoutException e) {
       failure = "The LAN server did not respond in time. Check the address and host firewall.";
     } catch (ConnectException e) {
-      failure = "Connection refused. Start ScrimmageServer and check TCP port 4445 on the host.";
+      failure = "Connection refused. Start ScrimmageServer and check TCP port " + port + " on the host.";
     } catch (UnknownHostException e) {
       failure = "Enter the LAN address shown in the server window.";
-    } catch (BindException e) {
-      failure = "Could not listen on UDP port 4446. Close any other Scrimmage client on this machine.";
+    } catch (IllegalArgumentException e) {
+      failure = "Invalid multiplayer port or an incompatible server response.";
     } catch (IOException ignored) {
     } finally {
       if (writer != null) {
@@ -107,7 +122,8 @@ public class ConnectionHandler extends Thread {
       if (udpSocket != null) {
         udpSocket.close();
       }
-      String error = failure;
+      String error = udpTimedOut ? "No UDP reply from the server. Check UDP port " + port
+          + " on the host." : failure;
       Platform.runLater(() -> {
         if (Client.connectionHandler == this) {
           leaveGame();
@@ -119,30 +135,58 @@ public class ConnectionHandler extends Thread {
     }
   }
 
-  private void writeMessages(PrintWriter output) {
+  private void writeMessages(PrintWriter output, DatagramSocket udp, String hello) {
+    byte[] bytes = hello.getBytes(StandardCharsets.US_ASCII);
+    DatagramPacket packet = new DatagramPacket(bytes, bytes.length);
+    long nextKeepalive = System.nanoTime();
     try {
       while (!socket.isClosed()) {
-        String message = outgoing.take();
-        output.println(message);
-        if (message.equals("LEAVE") || output.checkError()) {
-          socket.close();
+        long now = System.nanoTime();
+        if (!leaving && now >= nextKeepalive) {
+          if (now - lastUdpReply >= TimeUnit.MILLISECONDS.toNanos(NetworkProtocol.IDLE_TIMEOUT_MS)) {
+            udpTimedOut = true;
+            break;
+          }
+          try {
+            udp.send(packet);
+          } catch (PortUnreachableException ignored) {
+          }
+          output.println("PING");
+          nextKeepalive = now + TimeUnit.MILLISECONDS.toNanos(NetworkProtocol.KEEPALIVE_MS);
+        }
+        String message = outgoing.poll(Math.max(0, nextKeepalive - System.nanoTime()),
+            TimeUnit.NANOSECONDS);
+        if (message != null) {
+          output.println(message);
+        }
+        if ("LEAVE".equals(message) || output.checkError()) {
+          break;
         }
       }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     } catch (IOException ignored) {
+    } finally {
+      try {
+        socket.close();
+      } catch (IOException ignored) {
+      }
     }
   }
 
-  private void receiveState() {
-    byte[] buffer = new byte[65507];
-    while (!udpSocket.isClosed()) {
+  private void receiveState(DatagramSocket udp, String hello) {
+    byte[] buffer = new byte[NetworkProtocol.MAX_DATAGRAM];
+    while (!udp.isClosed()) {
       DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
       try {
-        udpSocket.receive(packet);
-        if (socket.getInetAddress().equals(packet.getAddress())) {
-          latestState.set(new String(buffer, 0, packet.getLength(), StandardCharsets.UTF_8));
+        udp.receive(packet);
+        String message = new String(buffer, 0, packet.getLength(), StandardCharsets.UTF_8);
+        if (message.equals(hello)) {
+          lastUdpReply = System.nanoTime();
+        } else if (!message.startsWith(NetworkProtocol.UDP_PREFIX)) {
+          latestState.set(message);
         }
+      } catch (PortUnreachableException ignored) {
       } catch (IOException e) {
         return;
       }
@@ -153,9 +197,7 @@ public class ConnectionHandler extends Thread {
     leaving = true;
     outgoing.clear();
     outgoing.offer("LEAVE");
-    if (udpSocket != null) {
-      udpSocket.close();
-    } else {
+    if (udpSocket == null) {
       try {
         socket.close();
       } catch (IOException ignored) {
