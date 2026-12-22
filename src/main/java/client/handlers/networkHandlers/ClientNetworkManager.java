@@ -10,6 +10,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.UUID;
 import shared.gameObjects.GameObject;
+import shared.gameObjects.objects.hazard.ArenaHazard;
 import shared.gameObjects.Utils.TimePosition;
 import shared.gameObjects.players.Limbs.Arm;
 import shared.gameObjects.players.Player;
@@ -139,7 +140,13 @@ public class ClientNetworkManager {
   }
 
   private static void processControlPacket(ConnectionHandler connection, String message) {
-    if (message.startsWith("OBJECT,")) {
+    if (message.startsWith("HAZARD_PHASE,")) {
+      String[] fields = message.split(",");
+      GameObject object = Client.levelHandler.getGameObjects().get(UUID.fromString(fields[1]));
+      if (object instanceof ArenaHazard hazard) {
+        hazard.applyPhase(ArenaHazard.Phase.valueOf(fields[2]));
+      }
+    } else if (message.startsWith("OBJECT,")) {
       createGameObjects(Base64.getDecoder().decode(message.substring(7)));
       Client.levelHandler.processToCreate();
     } else if (message.startsWith("SCORE,")) {

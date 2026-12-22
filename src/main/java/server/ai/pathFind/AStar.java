@@ -18,6 +18,7 @@ import shared.gameObjects.weapons.Handgun;
 import shared.gameObjects.weapons.MachineGun;
 import shared.gameObjects.weapons.Melee;
 import shared.gameObjects.weapons.Punch;
+import shared.gameObjects.weapons.Scattergun;
 import shared.gameObjects.weapons.Sword;
 import shared.gameObjects.weapons.Uzi;
 import shared.gameObjects.weapons.Weapon;
@@ -632,7 +633,9 @@ public class AStar {
         Weapon botWeapon = bot.getHolding();
         Weapon cloneWeapon = null;
 
-        if (botWeapon instanceof Handgun) {
+        if (botWeapon instanceof Scattergun scattergun) {
+          cloneWeapon = new Scattergun(scattergun);
+        } else if (botWeapon instanceof Handgun) {
           cloneWeapon = new Handgun((Handgun) botWeapon);
         } else if (botWeapon instanceof MachineGun) {
           cloneWeapon = new MachineGun((MachineGun) botWeapon);

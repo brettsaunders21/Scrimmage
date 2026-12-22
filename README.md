@@ -23,6 +23,7 @@ Choose **Singleplayer** to jump into a match against bots, without an account or
 ## Docs
 
 - [Player guide](docs/playing.md) — install on a MacBook, Linux, or Windows; learn the controls and try LAN play.
+- [Arena guide](docs/levels/) — see the new arenas and screenshots.
 - [Game architecture](docs/architecture.md) — find your way around the code, game loop, bots, and maps.
 - [Multiplayer architecture](docs/multiplayer.md) — see how the original client and server talk and where the LAN mode is unfinished.
 - [Project History & Stats](docs/project-history.md) — revisit the university build through its milestones, commit messages, and team stats.
@@ -37,4 +38,3 @@ Core areas of focus:
 * **Henry Fung** - Combat
 * **Matt Hooper** - UI, Lighting and Effects Systems, Animation System
 * **Likkan Chung** - Level Editor, Audio, Settings
-
