@@ -344,7 +344,7 @@ public class LevelCreator extends Application {
     singleplayerSpawns.add(new Vector2(getAbs(15), getAbs(3)));
     singleplayerSpawns.add(new Vector2(getAbs(23), getAbs(9)));
     singleplayerSpawns.add(new Vector2(getAbs(24), getAbs(23)));
-    singleplayerSpawns.add(new Vector2(getAbs(29), getAbs(32)));
+    singleplayerSpawns.add(new Vector2(getAbs(29), getAbs(23)));
     singleplayerSpawns.add(new Vector2(getAbs(30), getAbs(2)));
     singleplayerSpawns.add(new Vector2(getAbs(33), getAbs(14)));
     singleplayerSpawns.add(new Vector2(getAbs(34), getAbs(2)));
