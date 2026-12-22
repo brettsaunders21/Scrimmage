@@ -5,7 +5,6 @@ package server.ai.pathFind;
  */
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 import server.ai.Bot;
@@ -205,7 +204,7 @@ public class AStar {
         //Physics.drawCast(current.botX, current.botY, current.botX, current.botY, "#00ff00");
       }
 
-      if (currentGood) {
+      if (currentGood && current.remainingDistance < bestPosition.remainingDistance) {
         bestPosition = current;
       }
       if (searchCount >= seachCutoff) {
@@ -253,7 +252,7 @@ public class AStar {
         searchCount++;
       }
 
-      if (currentGood) {
+      if (currentGood && current.remainingDistance > bestPosition.remainingDistance) {
         bestPosition = current;
       }
       if (searchCount >= seachCutoff) {
@@ -321,8 +320,6 @@ public class AStar {
    * @return A list of actions that the bot could take
    */
   private ArrayList<boolean[]> createPossibleActions(SearchNode currentPos) {
-    boolean[] parentAction = currentPos.action;
-    System.out.print("");
     Bot nodeBot = replicaBot;
     nodeBot.setX(currentPos.botX);
     nodeBot.setY(currentPos.botY);
@@ -332,42 +329,32 @@ public class AStar {
     Vector2 botSize = nodeBot.getTransform().getSize();
 
     // Box cast to the left
-    if (!Arrays.equals(parentAction, new boolean[]{false, false, true})) {
+    ArrayList<Collision> viscinityLeft = Physics.boxcastAll(
+        botPosition.add(Vector2.Left().mult(botSize.mult(new Vector2(0.1, 0.85))))
+            .add(Vector2.Down().mult(3)),
+        botSize.mult(new Vector2(0.1, 0.85)), false, true);
 
-      ArrayList<Collision> viscinityLeft = Physics.boxcastAll(
-          botPosition.add(Vector2.Left().mult(botSize.mult(new Vector2(0.1, 0.85))))
-              .add(Vector2.Down().mult(3)),
-          botSize.mult(new Vector2(0.1, 0.85)), false, true);
-
-      if (viscinityLeft.size() == 0 ||
-          (viscinityLeft.stream().allMatch(o -> ((Rigidbody) o.getCollidedObject()
-              .getComponent(ComponentType.RIGIDBODY))
-              .getBodyType() != RigidbodyType.STATIC))) {
-        // If no collision
-        possibleActions.add(createAction(false, true, false));
-        left = true;
-      }
-    } else {
-      left = true; // Cant move LEFT because the parent action was a RIGHT
+    if (viscinityLeft.size() == 0 ||
+        (viscinityLeft.stream().allMatch(o -> ((Rigidbody) o.getCollidedObject()
+            .getComponent(ComponentType.RIGIDBODY))
+            .getBodyType() != RigidbodyType.STATIC))) {
+      // If no collision
+      possibleActions.add(createAction(false, true, false));
+      left = true;
     }
 
     // Box cast to the right
-    if (!Arrays.equals(parentAction, new boolean[]{false, true, false})) {
+    ArrayList<Collision> viscinityRight = Physics.boxcastAll(
+        botPosition.add(Vector2.Right().mult(botSize)).add(Vector2.Down().mult(3)),
+        botSize.mult(new Vector2(0.1, 0.85)), false, true);
 
-      ArrayList<Collision> viscinityRight = Physics.boxcastAll(
-          botPosition.add(Vector2.Right().mult(botSize)).add(Vector2.Down().mult(3)),
-          botSize.mult(new Vector2(0.1, 0.85)), false, true);
+    if (viscinityRight.size() == 0 ||
+        (viscinityRight.stream().allMatch(o -> ((Rigidbody) o.getCollidedObject()
+            .getComponent(ComponentType.RIGIDBODY))
+            .getBodyType() != RigidbodyType.STATIC))) {
 
-      if (viscinityRight.size() == 0 ||
-          (viscinityRight.stream().allMatch(o -> ((Rigidbody) o.getCollidedObject()
-              .getComponent(ComponentType.RIGIDBODY))
-              .getBodyType() != RigidbodyType.STATIC))) {
-
-        possibleActions.add(createAction(false, false, true));
-        right = true;
-      }
-    } else {
-      right = true; // Cant move RIGHT because the parent action was a LEFT
+      possibleActions.add(createAction(false, false, true));
+      right = true;
     }
 
     // Box cast upwards
@@ -628,13 +615,13 @@ public class AStar {
         botY = replicaBot.getY();
 
         Vector2 thisPos = new Vector2(botX, botY);
-        Vector2 parentPos = new Vector2(parent.botX, parent.botX);
+        Vector2 parentPos = new Vector2(parent.botX, parent.botY);
 
         double distChange = thisPos.exactMagnitude(parentPos);
         this.remainingDistance = calcH(availableWeapons);
         this.distanceElapsed = parent.distanceElapsed + distChange;
 
-        this.fValue = /*distanceElapsed +*/ remainingDistance;
+        this.fValue = remainingDistance + distanceElapsed * 0.15;
       } else {
         distanceElapsed = 0;
         replicaBot = new Bot(bot);
@@ -696,9 +683,11 @@ public class AStar {
         Vector2 itemPos = new Vector2((float) weaponToCollect.getX(),
             (float) weaponToCollect.getY());
         double distanceToItem = botPos.exactMagnitude(itemPos);
-        // The heuristic value is the combined distance of the bot->enemy + bot->item
-        // The heuristic value for the item is weighted to add preference to pick the items up.
-        totalH += distanceToItem * 100000;
+        // Prefer useful nearby weapons without making them irresistible.
+        Weapon holding = replicaBot.getHolding();
+        int currentRank = holding == null ? 0 : holding.getWeaponRank();
+        double itemWeight = currentRank == 0 ? 2.5 : currentRank == 1 ? 1.2 : 0.35;
+        totalH += distanceToItem * itemWeight;
       }
 
       return totalH;

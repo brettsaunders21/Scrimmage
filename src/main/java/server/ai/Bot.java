@@ -68,6 +68,30 @@ public class Bot extends Player {
 
   transient int prevHealth;
 
+  private static final int TARGET_COMMIT_TICKS = 100;
+  private static final int AIM_UPDATE_TICKS = 7;
+  private static final int STUCK_TICKS = 26;
+  private static final int RECOVERY_TICKS = 13;
+
+  private transient Random random = new Random();
+  private transient Player committedTarget;
+  private transient int targetTicks;
+  private transient double aimOffsetX;
+  private transient double aimOffsetY;
+  private transient int aimTicks;
+  private transient int reactionTicks;
+  private transient int burstTicks;
+  private transient int pauseTicks;
+  private transient double lastX;
+  private transient double lastY;
+  private transient int stuckTicks;
+  private transient int recoveryTicks;
+  private transient boolean recoveryLeft;
+  private transient int strafeTicks;
+  private transient boolean strafeLeft;
+  private transient boolean[] activePlanAction;
+  private transient int actionRepeatTicks;
+
   /**
    * @param x x pos of the bot
    * @param y y pos of the bot
@@ -83,6 +107,9 @@ public class Bot extends Player {
 
     this.chasingThread = new ChasingThread(this, chasingPlan);
     this.fleeingThread = new FleeingThread(this, fleeingPlan);
+    this.lastX = x;
+    this.lastY = y;
+    this.reactionTicks = 8 + random.nextInt(10);
   }
 
   /**
@@ -93,6 +120,9 @@ public class Bot extends Player {
   public Bot(Bot that) {
     super(that.getX(), that.getY(), UUID.randomUUID());
     this.levelHandler = that.levelHandler;
+    this.random = new Random();
+    this.lastX = that.getX();
+    this.lastY = that.getY();
   }
 
   /**
@@ -163,34 +193,24 @@ public class Bot extends Player {
       }
     }
 
-    try {
-      state = state.next(targetPlayer, this, distanceToTarget, prevHealth);
-    } catch (NullPointerException e) {
-    }
+    state = state.next(targetPlayer, this, distanceToTarget, prevHealth);
 
     switch (state) {
       case IDLE:
-
         break;
       case CHASING:
         executeAction(FSA.CHASING);
-
         break;
       case FLEEING:
         executeAction(FSA.FLEEING);
-
         break;
       case ATTACKING:
-        Vector2 enemyPosCenter = targetPlayer.getTransform().getPos()
-            .add(targetPlayer.getTransform().getSize().mult(0.5f));
-        mouseX = enemyPosCenter.getX();
-        mouseY = enemyPosCenter.getY();
-        if (new Random().nextInt(101) < 50) {
-          click = true;
-        }
-
+        attackTarget(distanceToTarget);
         break;
     }
+
+    updateStuckRecovery();
+    targetTicks++;
     prevHealth = this.health;
     super.update();
   }
@@ -223,7 +243,14 @@ public class Bot extends Player {
    * @param state The state the bot is in when this method is called.
    */
   private void executeAction(FSA state) {
-    boolean[] action = new boolean[]{false, false, false};
+    if (actionRepeatTicks > 0 && activePlanAction != null) {
+      actionRepeatTicks--;
+      applyMovementAction(activePlanAction);
+      applyRecoveryMovement();
+      return;
+    }
+
+    boolean[] action = null;
 
     if (state == FSA.CHASING) {
       synchronized (chasingPlan) {
@@ -231,22 +258,158 @@ public class Bot extends Player {
           action = chasingPlan.remove(0);
         }
       }
-
-      this.jumpKey = action[Bot.KEY_JUMP];
-      this.leftKey = action[Bot.KEY_LEFT];
-      this.rightKey = action[Bot.KEY_RIGHT];
-
     } else if (state == FSA.FLEEING) {
       synchronized (fleeingPlan) {
         if (!fleeingPlan.isEmpty()) {
           action = fleeingPlan.remove(0);
         }
       }
-      this.jumpKey = action[Bot.KEY_JUMP];
-      this.leftKey = action[Bot.KEY_LEFT];
-      this.rightKey = action[Bot.KEY_RIGHT];
     }
 
+    if (action != null) {
+      activePlanAction = action;
+      actionRepeatTicks = 1;
+      applyMovementAction(action);
+    } else {
+      activePlanAction = null;
+      moveDirectly(state);
+    }
+
+    applyRecoveryMovement();
+  }
+
+  private void applyMovementAction(boolean[] action) {
+    this.jumpKey = action[Bot.KEY_JUMP];
+    this.leftKey = action[Bot.KEY_LEFT];
+    this.rightKey = action[Bot.KEY_RIGHT];
+  }
+
+  private void applyRecoveryMovement() {
+    if (recoveryTicks > 0) {
+      leftKey = recoveryLeft;
+      rightKey = !recoveryLeft;
+      jumpKey = true;
+      recoveryTicks--;
+    }
+  }
+
+  private void moveDirectly(FSA state) {
+    if (targetPlayer == null) {
+      return;
+    }
+
+    double horizontal = targetPlayer.getX() - getX();
+    boolean targetLeft = horizontal < 0;
+    boolean towardsTarget = state == FSA.CHASING;
+
+    if (Math.abs(horizontal) > 24) {
+      leftKey = targetLeft == towardsTarget;
+      rightKey = targetLeft != towardsTarget;
+    }
+
+    if (targetPlayer.getY() + 35 < getY() && grounded) {
+      jumpKey = true;
+    }
+  }
+
+  private void attackTarget(double distanceToTarget) {
+    if (targetPlayer == null) {
+      return;
+    }
+
+    Vector2 enemyPosCenter = targetPlayer.getTransform().getPos()
+        .add(targetPlayer.getTransform().getSize().mult(0.5f));
+
+    if (aimTicks <= 0) {
+      double aimError = Math.min(46, 10 + distanceToTarget * 0.025);
+      aimOffsetX = (random.nextDouble() - 0.5) * aimError * 2;
+      aimOffsetY = (random.nextDouble() - 0.5) * aimError * 1.35;
+      aimTicks = AIM_UPDATE_TICKS + random.nextInt(6);
+    }
+    aimTicks--;
+
+    mouseX = enemyPosCenter.getX() + aimOffsetX;
+    mouseY = enemyPosCenter.getY() + aimOffsetY;
+
+    applyCombatFootwork(distanceToTarget);
+    applyRecoveryMovement();
+
+    if (reactionTicks > 0) {
+      reactionTicks--;
+      return;
+    }
+
+    if (pauseTicks > 0) {
+      pauseTicks--;
+      return;
+    }
+
+    if (burstTicks <= 0) {
+      burstTicks = holding != null && holding.isMelee() ? 5 + random.nextInt(7) : 3 + random.nextInt(8);
+    }
+
+    click = true;
+    burstTicks--;
+    if (burstTicks == 0) {
+      pauseTicks = 8 + random.nextInt(18);
+    }
+  }
+
+  private void applyCombatFootwork(double distanceToTarget) {
+    if (targetPlayer == null) {
+      return;
+    }
+
+    if (strafeTicks <= 0) {
+      strafeTicks = 28 + random.nextInt(42);
+      strafeLeft = random.nextBoolean();
+    }
+    strafeTicks--;
+
+    boolean targetLeft = targetPlayer.getX() < getX();
+    boolean wantsRange = holding != null && holding.isGun() && distanceToTarget < 190;
+    boolean tooFarForMelee = holding != null && holding.isMelee() && distanceToTarget > 65;
+
+    if (wantsRange) {
+      leftKey = !targetLeft;
+      rightKey = targetLeft;
+    } else if (tooFarForMelee) {
+      leftKey = targetLeft;
+      rightKey = !targetLeft;
+    } else if (strafeTicks < 18) {
+      leftKey = strafeLeft;
+      rightKey = !strafeLeft;
+    }
+
+    if (targetPlayer.getY() + 45 < getY() && grounded && random.nextInt(12) == 0) {
+      jumpKey = true;
+    }
+  }
+
+  private void updateStuckRecovery() {
+    boolean tryingToMove = leftKey != rightKey;
+    double horizontalMovement = Math.abs(getX() - lastX);
+
+    if (tryingToMove && horizontalMovement < 0.8) {
+      stuckTicks++;
+    } else {
+      stuckTicks = Math.max(0, stuckTicks - 2);
+    }
+
+    if (stuckTicks >= STUCK_TICKS) {
+      recoveryLeft = rightKey || (!leftKey && random.nextBoolean());
+      recoveryTicks = RECOVERY_TICKS + random.nextInt(8);
+      stuckTicks = 0;
+      synchronized (chasingPlan) {
+        chasingPlan.clear();
+      }
+      synchronized (fleeingPlan) {
+        fleeingPlan.clear();
+      }
+    }
+
+    lastX = getX();
+    lastY = getY();
   }
 
   /**
@@ -302,40 +465,45 @@ public class Bot extends Player {
    * @return The target player
    */
   public Player findTarget() {
-    allPlayers = levelHandler.getPlayers();
+    allPlayers = new LinkedHashMap<>(levelHandler.getPlayers());
     allPlayers.putAll(levelHandler.getBotPlayerList());
 
-    Player target = null;
-    double targetDistance = Double.POSITIVE_INFINITY;
+    Player closest = null;
+    double closestDistance = Double.POSITIVE_INFINITY;
+    double committedDistance = Double.POSITIVE_INFINITY;
     Vector2 botPos = new Vector2((float) this.getX(), (float) this.getY());
 
     for (Map.Entry<UUID, Player> entry : allPlayers.entrySet()) {
       Player player = entry.getValue();
 
-      if (player.equals(this)) {
+      if (player.equals(this) || !player.isActive()) {
         continue;
       }
 
       Vector2 playerPos = new Vector2((float) player.getX(), (float) player.getY());
       double distance = botPos.exactMagnitude(playerPos);
-      // Update the target if another player is closer
-      if (distance < targetDistance && player.isActive()) {
-        targetDistance = distance;
-        target = player;
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closest = player;
+      }
+      if (player.equals(committedTarget)) {
+        committedDistance = distance;
       }
     }
 
-    boolean targetGood = new Random().nextInt(101) < 50;
+    boolean committedTargetValid = committedTarget != null && committedTarget.isActive()
+        && committedDistance < Double.POSITIVE_INFINITY;
+    boolean committedTargetWorse = committedTargetValid && closest != null
+        && closestDistance < committedDistance * 0.62;
+    boolean targetExpired = targetTicks > TARGET_COMMIT_TICKS && closest != committedTarget;
 
-    if (!targetGood) {
-      ArrayList<Player> tempPlayerList = new ArrayList<>(allPlayers.values());
-      tempPlayerList.remove(this);
-
-      target = tempPlayerList.get(new Random().nextInt(tempPlayerList.size()));
+    if (!committedTargetValid || committedTargetWorse || targetExpired) {
+      committedTarget = closest;
+      targetTicks = 0;
+      reactionTicks = Math.max(reactionTicks, 5 + random.nextInt(9));
     }
 
-    // Returns null if no active player is found.
-    return target;
+    return committedTarget;
   }
 
   /**
