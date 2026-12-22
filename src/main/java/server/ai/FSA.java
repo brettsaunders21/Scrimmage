@@ -1,19 +1,18 @@
 package server.ai;
 
-import shared.gameObjects.Blocks.Wood.WoodBlockLargeObject;
-import shared.gameObjects.Blocks.Wood.WoodBlockSmallObject;
-import shared.gameObjects.Blocks.Wood.WoodFloorObject;
 import shared.gameObjects.components.ComponentType;
 import shared.gameObjects.components.Rigidbody;
 import shared.gameObjects.players.Player;
-import shared.gameObjects.weapons.Gun;
 import shared.gameObjects.weapons.Melee;
+import shared.gameObjects.weapons.Weapon;
 import shared.physics.Physics;
 import shared.physics.data.Collision;
 import shared.physics.types.RigidbodyType;
 import shared.util.maths.Vector2;
 
 /**
+ * The finite state automata governing bot behaviour.
+ *
  * @author Harry Levick (hxl799)
  */
 public enum FSA {
@@ -21,300 +20,84 @@ public enum FSA {
    * The attacking state
    */
   ATTACKING() {
-    /**
-     * Finds the next state based on the current scenario in the world
-     * @param targetPlayer The bots target.
-     * @param bot The bot that this FSA is associated with.
-     * @param targetDistance The distance to the target.
-     * @return The next state
-     */
     public FSA next(Player targetPlayer, Player bot, double targetDistance, int prevHealth) {
       if (targetPlayer == null) {
         return IDLE;
       }
-
-      StateInfo.setInfo(targetPlayer, bot);
-
-      double weaponRange = StateInfo.weaponRange;
-      int ammoLeft = StateInfo.ammoLeft;
-      int botHealth = StateInfo.botHealth;
-      boolean inSight;
-
-      Vector2 botPos = bot.getTransform().getPos();
-      Vector2 botPosCenter = botPos.add(bot.getTransform().getSize().mult(0.5f));
-      Vector2 enemyPos = targetPlayer.getTransform().getPos();
-      Vector2 enemyPosCenter = enemyPos.add(bot.getTransform().getSize().mult(0.5f));
-
-      // Use the worldScene of the path finding to raycast, instead of the actual gameObjects list.
-      Collision rayCast = Physics.raycastAi(botPosCenter,
-          enemyPosCenter.sub(botPosCenter),
-          null,
-          (Bot) bot,
-          false);
-
-      inSight = ((Rigidbody) rayCast.getCollidedObject()
-          .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC;
-      /*
-      if (bot.getHolding().isGun() && ((Gun) bot.getHolding()).firesExplosive()) {
-        inSight = ((Rigidbody) rayCast.getCollidedObject()
-            .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC;
-      } else {
-        inSight = ((Rigidbody) rayCast.getCollidedObject()
-            .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC &&
-            !(rayCast.getCollidedObject() instanceof WoodBlockSmallObject ||
-                rayCast.getCollidedObject() instanceof WoodBlockLargeObject ||
-                rayCast.getCollidedObject() instanceof WoodFloorObject);
-      }
-
-       */
-
-      if (((targetDistance > weaponRange) || !inSight)
-          && ((ammoLeft > 0) && bot.getHolding().isGun() || bot.getHolding().isMelee())) {
+      if (!hasUsableWeapon(bot)) {
         return CHASING;
-
-      } else if ((prevHealth > botHealth)
-          || ((ammoLeft == 0) && bot.getHolding().isGun())) {
-        return FLEEING;
-
-      } else if (inSight) {
-        return ATTACKING;
-
-      } else {
-        return IDLE;
       }
+      if (prevHealth > bot.getHealth() && bot.getHealth() < LOW_HEALTH) {
+        return FLEEING;
+      }
+      if (targetDistance <= weaponRange(bot) && inSight(targetPlayer, bot)) {
+        return ATTACKING;
+      }
+      return CHASING;
     }
   },
   /**
    * The chasing state
    */
   CHASING() {
-    /**
-     * Finds the next state based on the current scenario in the world
-     * @param targetPlayer The bots target.
-     * @param bot The bot that this FSA is associated with.
-     * @param targetDistance The distance to the target.
-     * @return The next state
-     */
     public FSA next(Player targetPlayer, Player bot, double targetDistance, int prevHealth) {
       if (targetPlayer == null) {
         return IDLE;
       }
-
-      StateInfo.setInfo(targetPlayer, bot);
-
-      double weaponRange = StateInfo.weaponRange;
-      int ammoLeft = StateInfo.ammoLeft;
-      int botHealth = StateInfo.botHealth;
-      boolean inSight;
-
-      Vector2 botPos = bot.getTransform().getPos();
-      Vector2 botPosCenter = botPos.add(bot.getTransform().getSize().mult(0.5f));
-      Vector2 enemyPos = targetPlayer.getTransform().getPos();
-      Vector2 enemyPosCenter = enemyPos.add(bot.getTransform().getSize().mult(0.5f));
-
-      // Use the worldScene of the path finding to raycast, instead of the actual gameObjects list.
-      Collision rayCast = Physics.raycastAi(botPosCenter,
-          enemyPosCenter.sub(botPosCenter),
-          null,
-          (Bot) bot,
-          false);
-
-      inSight = ((Rigidbody) rayCast.getCollidedObject()
-          .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC;
-      /*
-
-      if (bot.getHolding().isGun() && ((Gun) bot.getHolding()).firesExplosive()) {
-        inSight = ((Rigidbody) rayCast.getCollidedObject()
-            .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC;
-      } else {
-        inSight = ((Rigidbody) rayCast.getCollidedObject()
-            .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC &&
-            !(rayCast.getCollidedObject() instanceof WoodBlockSmallObject ||
-                rayCast.getCollidedObject() instanceof WoodBlockLargeObject ||
-                rayCast.getCollidedObject() instanceof WoodFloorObject);
-      }
-       */
-
-      if ((targetDistance <= weaponRange)
-          && inSight
-          && ((ammoLeft > 0) && bot.getHolding().isGun() || bot.getHolding().isMelee())) {
+      if (hasUsableWeapon(bot) && targetDistance <= weaponRange(bot) && inSight(targetPlayer, bot)) {
         return ATTACKING;
-
-      } else if ((prevHealth > botHealth)
-          || ((bot.getHolding().isGun()) && (ammoLeft == 0))) {
-        return FLEEING;
-
-      } else {
-        return CHASING;
       }
+      if (prevHealth > bot.getHealth() && bot.getHealth() < LOW_HEALTH) {
+        return FLEEING;
+      }
+      return CHASING;
     }
   },
   /**
    * The fleeing state
    */
   FLEEING() {
-    /**
-     * Finds the next state based on the current scenario in the world
-     * @param targetPlayer The bots target.
-     * @param bot The bot that this FSA is associated with.
-     * @param targetDistance The distance to the target.
-     * @return The next state
-     */
     public FSA next(Player targetPlayer, Player bot, double targetDistance, int prevHealth) {
-
       if (targetPlayer == null) {
         return IDLE;
       }
 
-      StateInfo.setInfo(targetPlayer, bot);
-
-      double weaponRange = StateInfo.weaponRange;
-      int ammoLeft = StateInfo.ammoLeft;
-      int botHealth = StateInfo.botHealth;
-      boolean inSight;
-
-      Vector2 botPos = bot.getTransform().getPos();
-      Vector2 botPosCenter = botPos.add(bot.getTransform().getSize().mult(0.5f));
-      Vector2 enemyPos = targetPlayer.getTransform().getPos();
-      Vector2 enemyPosCenter = enemyPos.add(bot.getTransform().getSize().mult(0.5f));
-
-      // Use the worldScene of the path finding to raycast, instead of the actual gameObjects list.
-      Collision rayCast = Physics.raycastAi(botPosCenter,
-          enemyPosCenter.sub(botPosCenter),
-          null,
-          (Bot) bot,
-          false);
-
-      inSight = ((Rigidbody) rayCast.getCollidedObject()
-          .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC;
-
-      /*
-
-      if (bot.getHolding().isGun() && ((Gun) bot.getHolding()).firesExplosive()) {
-        inSight = ((Rigidbody) rayCast.getCollidedObject()
-            .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC;
-      } else {
-        inSight = ((Rigidbody) rayCast.getCollidedObject()
-            .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC &&
-            !(rayCast.getCollidedObject() instanceof WoodBlockSmallObject ||
-                rayCast.getCollidedObject() instanceof WoodBlockLargeObject ||
-                rayCast.getCollidedObject() instanceof WoodFloorObject);
-      }
-       */
-
-      Melee temp;
-
-      double enemyWeaponRange =
-          (targetPlayer.getHolding().isGun())
-              ? Double.POSITIVE_INFINITY
-              : (temp = (Melee) targetPlayer.getHolding()).getRange();
-
-      if ((targetDistance <= weaponRange)
-          && inSight
-          && ((ammoLeft > 0) && bot.getHolding().isGun() || bot.getHolding().isMelee())) {
-        return ATTACKING;
-
-      } else if (targetDistance > weaponRange || !inSight) {
+      if (targetDistance > FLEE_BREAK_DISTANCE || !inSight(targetPlayer, bot)) {
         return CHASING;
-
-      } else {
-        return FLEEING;
       }
+      return FLEEING;
     }
   },
   /**
    * The idle state
    */
   IDLE() {
-    /**
-     * Finds the next state based on the current scenario in the world
-     * @param targetPlayer The bots target.
-     * @param bot The bot that this FSA is associated with.
-     * @param targetDistance The distance to the target.
-     * @return the next state
-     */
     public FSA next(Player targetPlayer, Player bot, double targetDistance, int prevHealth) {
       if (targetPlayer == null) {
         return IDLE;
       }
-
-      StateInfo.setInfo(targetPlayer, bot);
-
-      double weaponRange = StateInfo.weaponRange;
-      int ammoLeft = StateInfo.ammoLeft;
-      int botHealth = StateInfo.botHealth;
-      boolean inSight;
-
-      Vector2 botPos = bot.getTransform().getPos();
-      Vector2 botPosCenter = botPos.add(bot.getTransform().getSize().mult(0.5f));
-      Vector2 enemyPos = targetPlayer.getTransform().getPos();
-      Vector2 enemyPosCenter = enemyPos.add(bot.getTransform().getSize().mult(0.5f));
-
-      // Use the worldScene of the path finding to raycast, instead of the actual gameObjects list.
-      Collision rayCast = Physics.raycastAi(botPosCenter,
-          enemyPosCenter.sub(botPosCenter),
-          null,
-          (Bot) bot,
-          false);
-
-      inSight = ((Rigidbody) rayCast.getCollidedObject()
-          .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC;
-      /*
-
-      if (bot.getHolding().isGun() && ((Gun) bot.getHolding()).firesExplosive()) {
-        inSight = ((Rigidbody) rayCast.getCollidedObject()
-            .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC;
-      } else {
-        inSight = ((Rigidbody) rayCast.getCollidedObject()
-            .getComponent(ComponentType.RIGIDBODY)).getBodyType() != RigidbodyType.STATIC &&
-            !(rayCast.getCollidedObject() instanceof WoodBlockSmallObject ||
-                rayCast.getCollidedObject() instanceof WoodBlockLargeObject ||
-                rayCast.getCollidedObject() instanceof WoodFloorObject);
-      }
-       */
-
-      if ((botHealth >= this.HIGH_HEALTH || botHealth < this.MEDIUM_HEALTH)
-          && inSight
-          && (targetDistance <= weaponRange)
-          && ((ammoLeft > 0) && bot.getHolding().isGun() || bot.getHolding().isMelee())) {
+      if (hasUsableWeapon(bot) && targetDistance <= weaponRange(bot) && inSight(targetPlayer, bot)) {
         return ATTACKING;
-
-      } else if (((botHealth >= this.HIGH_HEALTH)) && (targetDistance > weaponRange || !inSight)) {
-        return CHASING;
-
-      } else if ((botHealth < this.MEDIUM_HEALTH)) {
-        return FLEEING;
-
-      } else {
-        return IDLE;
       }
+      if (bot.getHealth() < LOW_HEALTH && targetDistance < FLEE_BREAK_DISTANCE
+          && inSight(targetPlayer, bot)) {
+        return FLEEING;
+      }
+      return CHASING;
     }
   },
   /**
    * The initial state
    */
   INITIAL_STATE() {
-    /**
-     * Finds the next state based on the current scenario in the world
-     * @param targetPlayer The bots target.
-     * @param bot The bot that this FSA is associated with.
-     * @param targetDistance The distance to the target.
-     * @return The next state
-     */
     public FSA next(Player targetPlayer, Player bot, double targetDistance, int prevHealth) {
-      // The initial state just acts as an entry point, and so directs straight to the IDLE state.
       return FSA.IDLE;
     }
   };
 
-  /**
-   * The border between medium - high health
-   */
-  final int HIGH_HEALTH = 66;
-  /**
-   * The border between low - medium health
-   */
-  final int MEDIUM_HEALTH = 33;
+  private static final int LOW_HEALTH = 70;
+  private static final double GUN_ENGAGEMENT_RANGE = 620;
+  private static final double FLEE_BREAK_DISTANCE = 430;
 
   /**
    * Determines the state to update to.
@@ -325,4 +108,41 @@ public enum FSA {
    * @return The state that we should update to.
    */
   public abstract FSA next(Player targetPlayer, Player bot, double targetDistance, int prevHealth);
+
+  private static boolean hasUsableWeapon(Player bot) {
+    Weapon holding = bot.getHolding();
+    return holding != null && (holding.isMelee() || (holding.isGun() && holding.getAmmo() != 0));
+  }
+
+  private static double weaponRange(Player bot) {
+    Weapon holding = bot.getHolding();
+    if (holding == null) {
+      return 0;
+    }
+    if (holding.isGun()) {
+      return GUN_ENGAGEMENT_RANGE;
+    }
+    return ((Melee) holding).getRange() + 15;
+  }
+
+  private static boolean inSight(Player targetPlayer, Player bot) {
+    Vector2 botPosCenter = bot.getTransform().getPos()
+        .add(bot.getTransform().getSize().mult(0.5f));
+    Vector2 enemyPosCenter = targetPlayer.getTransform().getPos()
+        .add(targetPlayer.getTransform().getSize().mult(0.5f));
+
+    Collision rayCast = Physics.raycastAi(botPosCenter,
+        enemyPosCenter.sub(botPosCenter),
+        null,
+        (Bot) bot,
+        false);
+
+    if (rayCast == null || rayCast.getCollidedObject() == targetPlayer) {
+      return true;
+    }
+
+    Rigidbody rigidbody = (Rigidbody) rayCast.getCollidedObject()
+        .getComponent(ComponentType.RIGIDBODY);
+    return rigidbody == null || rigidbody.getBodyType() != RigidbodyType.STATIC;
+  }
 }
