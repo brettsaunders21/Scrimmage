@@ -7,8 +7,11 @@ import client.handlers.effectsHandler.emitters.ParticleEmitter;
 import client.main.Client;
 import client.main.Settings;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.Random;
@@ -20,6 +23,7 @@ import shared.gameObjects.GameObject;
 import shared.gameObjects.MapDataObject;
 import shared.gameObjects.Utils.ObjectType;
 import shared.gameObjects.background.Background;
+import shared.gameObjects.objects.hazard.ArenaHazard;
 import shared.gameObjects.players.Limb;
 import shared.gameObjects.players.Player;
 import shared.packets.PacketDelete;
@@ -334,6 +338,13 @@ public class LevelHandler {
     g = null;
   }
 
+  public void sendHazardPhase(ArenaHazard hazard) {
+    if (isServer) {
+      String message = "HAZARD_PHASE," + hazard.getUUID() + "," + hazard.getPhase();
+      server.sendToClients(message.getBytes(StandardCharsets.UTF_8), false);
+    }
+  }
+
   /**
    * List of all available maps
    *
@@ -353,18 +364,21 @@ public class LevelHandler {
    * @param playlistName The playlist to be created, must be the name of the directory
    */
   public void setPlaylist(String playlistName) {
-    playlist = new LinkedList<>();
-    int playlistLength = new File(settings.getMapsPath() + File.separator + playlistName)
-        .list().length;
+    playlist = loadPlaylist(new File(settings.getMapsPath(), playlistName));
+  }
 
-    for (int i = 1; i <= playlistLength; i++) {
-      playlist.add(
-          new Map(
-              "Map" + i,
-              Path.convert(
-                  settings.getMapsPath() + File.separator + playlistName + File.separator + "map"
-                      + i + ".map")));
+  static LinkedList<Map> loadPlaylist(File directory) {
+    File[] files = directory.listFiles(file -> file.isFile() && file.getName().endsWith(".map"));
+    if (files == null || files.length == 0) {
+      throw new IllegalStateException("No arena maps found in " + directory);
     }
+    Arrays.sort(files, Comparator.comparing(File::getName));
+    LinkedList<Map> playlist = new LinkedList<>();
+    for (File file : files) {
+      String name = file.getName();
+      playlist.add(new Map(name.substring(0, name.length() - 4), Path.convert(file.getPath())));
+    }
+    return playlist;
   }
 
   public void setPlaylist(Playlist newPlaylist) {

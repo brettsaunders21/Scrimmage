@@ -58,7 +58,9 @@ Use **Settings** on the main menu to rebind keys, adjust music and sound effects
 
 ## Maps
 
-Singleplayer draws at random from the ten maps in [the arena playlist](../src/main/resources/maps/playlist1). You can get the same arena twice in a row. There's no map picker in the solo menu. Menus and the lobby use their own maps.
+Singleplayer and multiplayer draw at random from [the arena playlist](../src/main/resources/maps/playlist1). You can get the same arena twice in a row. There's no map picker in the solo menu. Menus and the lobby use their own maps.
+
+See [the arena guide](levels/README.md) for the new levels and what inspired them.
 
 ## Try multiplayer on a trusted LAN
 
