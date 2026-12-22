@@ -1,0 +1,33 @@
+# https://docs.devin.ai/onboard-devin/environment-yaml
+# Commands run from the repo root.
+initialize: |
+  mkdir -p "$HOME/.local/share/maven" "$HOME/.m2"
+  curl -fL "https://archive.apache.org/dist/maven/maven-3/3.9.9/binaries/apache-maven-3.9.9-bin.tar.gz" -o /tmp/apache-maven.tar.gz
+  tar -xzf /tmp/apache-maven.tar.gz -C "$HOME/.local/share/maven" --strip-components=1
+  cat > "$HOME/.m2/settings.xml" <<'EOF'
+  <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+    <mirrors>
+      <mirror>
+        <id>google-maven-central</id>
+        <name>Google Maven Central mirror</name>
+        <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+        <mirrorOf>central</mirrorOf>
+      </mirror>
+    </mirrors>
+  </settings>
+  EOF
+  echo "JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64" >> "$ENVRC"
+  echo "PATH=$HOME/.local/share/maven/bin:$PATH" >> "$ENVRC"
+knowledge:
+  - name: compile
+    contents: |
+      JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 "$HOME/.local/share/maven/bin/mvn" -q -DskipTests compile
+  - name: test
+    contents: |
+      JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 "$HOME/.local/share/maven/bin/mvn" test
+  - name: run
+    contents: |
+      JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 "$HOME/.local/share/maven/bin/mvn" javafx:run
+  - name: notes
+    contents: |
+      Do not run `mvn clean` while the game is running; it removes classes out from under the running client.
